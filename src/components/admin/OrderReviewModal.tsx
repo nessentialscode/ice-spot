@@ -16,12 +16,8 @@ import {
   XCircle,
   RotateCcw,
   AlertTriangle,
-  Boxes,
   Loader2,
-  Store,
-  Calendar,
   FileText,
-  Clock,
 } from "lucide-react";
 
 interface OrderReviewModalProps {

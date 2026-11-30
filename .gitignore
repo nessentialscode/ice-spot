@@ -36,3 +36,9 @@ next-env.d.ts
 
 .next.zip
 supabase/.temp/
+supabase/backups/
+scripts/backup-*.mjs
+scripts/restore-*.mjs
+scripts/reconcile-*.mjs
+scripts/verify-*.mjs
+

@@ -35,7 +35,15 @@ export async function middleware(request: NextRequest) {
   // Refresh auth tokens
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
+
+  console.log("[Middleware Auth Diagnostic]", {
+    hasUser: Boolean(user),
+    userId: user?.id ?? null,
+    error: authError?.message ?? null,
+    errorCode: authError?.code ?? null,
+  });
 
   const pathname = request.nextUrl.pathname;
 

@@ -2,14 +2,12 @@
 
 import React, { useState, useMemo } from "react";
 import {
-  Store,
   CheckCircle2,
   XCircle,
   Search,
   Power,
   MapPin,
   Clock,
-  Filter,
   ShieldCheck,
   Building2
 } from "lucide-react";
@@ -310,7 +308,7 @@ export function BranchOperationsSection({
 
       {filteredBranches.length === 0 && (
         <div className="py-12 text-center text-slate-400 text-xs font-medium">
-          No branches found matching "{searchQuery}".
+          No branches found matching &quot;{searchQuery}&quot;.
         </div>
       )}
     </div>

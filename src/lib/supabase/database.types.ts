@@ -413,6 +413,118 @@ export type Database = {
           }
         ];
       };
+      dispatch_order_items: {
+        Row: {
+          id: string;
+          dispatch_id: string;
+          order_id: string;
+          product_id: string;
+          quantity_loaded: number;
+          quantity_delivered: number;
+          quantity_short: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          dispatch_id: string;
+          order_id: string;
+          product_id: string;
+          quantity_loaded: number;
+          quantity_delivered?: number;
+          quantity_short?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          dispatch_id?: string;
+          order_id?: string;
+          product_id?: string;
+          quantity_loaded?: number;
+          quantity_delivered?: number;
+          quantity_short?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "dispatch_order_items_dispatch_id_fkey";
+            columns: ["dispatch_id"];
+            isOneToOne: false;
+            referencedRelation: "dispatches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "dispatch_order_items_order_id_fkey";
+            columns: ["order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "dispatch_order_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
+      dispatch_tracking: {
+        Row: {
+          dispatch_id: string;
+          delivery_staff_id: string;
+          latitude: number;
+          longitude: number;
+          accuracy: number | null;
+          speed: number | null;
+          heading: number | null;
+          is_active: boolean;
+          recorded_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          dispatch_id: string;
+          delivery_staff_id: string;
+          latitude: number;
+          longitude: number;
+          accuracy?: number | null;
+          speed?: number | null;
+          heading?: number | null;
+          is_active?: boolean;
+          recorded_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          dispatch_id?: string;
+          delivery_staff_id?: string;
+          latitude?: number;
+          longitude?: number;
+          accuracy?: number | null;
+          speed?: number | null;
+          heading?: number | null;
+          is_active?: boolean;
+          recorded_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "dispatch_tracking_dispatch_id_fkey";
+            columns: ["dispatch_id"];
+            isOneToOne: true;
+            referencedRelation: "dispatches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "dispatch_tracking_delivery_staff_id_fkey";
+            columns: ["delivery_staff_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
       dispatch_items: {
         Row: {
           id: string;
@@ -638,6 +750,10 @@ export type Database = {
           p_delivery_staff_id: string | null;
           p_notes: string | null;
           p_items: Json | null;
+          p_vehicle_number?: string | null;
+          p_departure_time?: string | null;
+          p_loading_bay?: string | null;
+          p_order_allocations?: Json | null;
         };
         Returns: {
           success: boolean;

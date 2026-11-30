@@ -1,9 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import Header from "@/components/layout/Header";
-import Footer from "@/components/layout/Footer";
 import { OrderModalProvider } from "@/context/OrderModalContext";
-import OrderModal from "@/components/ui/OrderModal";
 
 export const metadata: Metadata = {
   title: "Ice Spot Varavoor | Handcrafted Ice Creams & Production Factory",

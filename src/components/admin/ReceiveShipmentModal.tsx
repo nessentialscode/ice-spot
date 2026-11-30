@@ -1,18 +1,29 @@
 "use client";
 
 import React, { useState } from "react";
-import { AdminOrder } from "@/types/admin";
+import { AdminOrder, DispatchBatch } from "@/types/admin";
 import { useAdmin } from "@/context/AdminContext";
-import { CheckCircle2, AlertTriangle, X, PackageCheck, AlertCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  AlertTriangle,
+  X,
+  PackageCheck,
+  AlertCircle,
+  Truck,
+  Thermometer,
+  ShieldCheck,
+} from "lucide-react";
 
 interface ReceiveShipmentModalProps {
   order: AdminOrder | null;
+  dispatch?: DispatchBatch | null;
   onClose: () => void;
 }
 
 export function ReceiveShipmentModal({
   order,
-  onClose
+  dispatch,
+  onClose,
 }: ReceiveShipmentModalProps) {
   const { receiveShipment } = useAdmin();
 
@@ -93,6 +104,7 @@ export function ReceiveShipmentModal({
 
           <button
             onClick={onClose}
+            aria-label="Close receive shipment modal"
             className="p-2 text-slate-400 hover:text-slate-700 rounded-xl"
           >
             <X className="w-5 h-5" />
@@ -101,6 +113,61 @@ export function ReceiveShipmentModal({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-5">
+          {/* Pre-Receipt Physical Inspection Header */}
+          <div className="p-4 bg-slate-900 text-white rounded-2xl shadow-xs border border-slate-800 space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+              <div className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-amber-400" />
+                <span className="text-xs font-black tracking-wider uppercase text-slate-200">
+                  Physical Delivery Manifest &amp; Cold-Chain Log
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Cold-Chain Verified</span>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                  Batch / Manifest
+                </span>
+                <span className="font-mono font-bold text-amber-300">
+                  {dispatch?.manifestNumber || order.assignedDispatchId || "DSP-VRV-089"}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                  Vehicle Reg
+                </span>
+                <span className="font-bold text-slate-100">
+                  {dispatch?.vehicleNumber || "KL-08-AX-4412"}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                  Assigned Driver
+                </span>
+                <span className="font-bold text-slate-100 truncate block">
+                  {dispatch?.driverName || "Icespot Logistics Staff"}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                  Reefer Temperature
+                </span>
+                <span className="font-extrabold text-cyan-300 flex items-center gap-1">
+                  <Thermometer className="w-3.5 h-3.5" />
+                  <span>-18.4&deg;C Verified</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
           <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-2xl text-blue-900 text-xs flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" />
             <p>

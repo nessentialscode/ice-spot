@@ -2,9 +2,9 @@
 
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
-  validateSuperAdminAction,
   validateAuthenticatedAction,
   validateDeliveryStaffAction,
+  validateSuperAdminAction,
 } from "@/lib/supabase/server-auth";
 import {
   StopDeliveryStatus,
@@ -23,6 +23,17 @@ export interface DeliveredItemInput {
   returnedSticks?: number;
 }
 
+export interface DispatchCargoItemInput {
+  productId: string;
+  quantityLoaded: number;
+}
+
+export interface DispatchOrderAllocationInput {
+  orderId: string;
+  productId: string;
+  quantityLoaded: number;
+}
+
 export interface CreateDispatchInput {
   vehicleNumber: string;
   driverId?: string;
@@ -32,6 +43,17 @@ export interface CreateDispatchInput {
   notes?: string;
   departureTime?: string;
   loadingBay?: string;
+  items?: DispatchCargoItemInput[];
+  orderAllocations?: DispatchOrderAllocationInput[];
+  priorityOverride?: boolean;
+  overrideReason?: string;
+}
+
+export interface ReassignVehicleInput {
+  dispatchId: string;
+  vehicleNumber: string;
+  driverName?: string;
+  breakdownReason: string;
 }
 
 export interface ActionResult<T = any> {
@@ -39,6 +61,7 @@ export interface ActionResult<T = any> {
   message: string;
   data?: T;
   error?: string;
+  code?: string;
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,12 +76,38 @@ export async function createDispatchAction(
 ): Promise<ActionResult<{ dispatchId: string; manifestNumber: string }>> {
   try {
     const auth = await validateDeliveryStaffAction();
-    if (!auth.isAuthorized) {
+    if (!auth.isAuthorized || !auth.user || !auth.profile) {
       return {
         success: false,
-        message: auth.message || "Unauthorized: Super Admin or Delivery Staff authority required to create logistics dispatches.",
+        message: auth.message || "Unauthorized: Delivery Staff or Super Admin authority required to schedule dispatches.",
         error: auth.error || "FORBIDDEN",
+        code: auth.error || "FORBIDDEN",
       };
+    }
+
+    const normalizedRole = auth.profile.role.toLowerCase().replace(/-/g, "_");
+    const isSuperAdmin = normalizedRole === "super_admin";
+    const isDeliveryStaff = normalizedRole === "delivery_staff";
+
+    if (!isSuperAdmin && !isDeliveryStaff) {
+      return {
+        success: false,
+        message: "Unauthorized: Only Delivery Staff and Super Admin can schedule dispatch trips.",
+        error: "FORBIDDEN",
+        code: "FORBIDDEN",
+      };
+    }
+
+    // Driver isolation: Delivery staff can only create dispatch trips assigned to themselves
+    if (isDeliveryStaff) {
+      if (input.driverId && input.driverId !== auth.user.id) {
+        return {
+          success: false,
+          message: "Unauthorized: Delivery staff can only create dispatch trips assigned to themselves.",
+          error: "FORBIDDEN",
+          code: "FORBIDDEN",
+        };
+      }
     }
 
     if (!input.vehicleNumber?.trim() || !input.driverName?.trim()) {
@@ -99,6 +148,33 @@ export async function createDispatchAction(
 
     const supabase = await createServerSupabaseClient();
 
+    // Verify vehicle availability: Cannot select an unavailable vehicle actively deployed on another trip (status IN ('loading', 'in_transit'))
+    const cleanVehicle = input.vehicleNumber.trim().toUpperCase();
+    const regMatch = cleanVehicle.match(/^([A-Z0-9-]+)/i);
+    const regPrefix = regMatch ? regMatch[1] : cleanVehicle;
+
+    const { data: deployedDispatches } = await supabase
+      .from("dispatches")
+      .select("id, dispatch_number, vehicle_number, status")
+      .in("status", ["loading", "in_transit"]);
+
+    if (deployedDispatches && deployedDispatches.length > 0) {
+      const activeMatch = deployedDispatches.find((d: any) => {
+        const dVeh = (d.vehicle_number || "").trim().toUpperCase();
+        const dReg = dVeh.match(/^([A-Z0-9-]+)/i)?.[1] || dVeh;
+        return dVeh === cleanVehicle || (regPrefix && dReg === regPrefix) || dVeh.includes(regPrefix);
+      });
+
+      if (activeMatch) {
+        return {
+          success: false,
+          message: `Vehicle ${cleanVehicle} is currently deployed on an active delivery trip and has not returned to the factory.`,
+          error: "VEHICLE_UNAVAILABLE",
+          code: "VEHICLE_UNAVAILABLE",
+        };
+      }
+    }
+
     // Verify order eligibility (must be approved, preparation, or ready_for_dispatch)
     // Note: If called by delivery_staff, Postgres RLS on orders may hide unassigned orders
     // from direct SELECT queries. rpc_create_dispatch is SECURITY DEFINER and performs
@@ -108,7 +184,6 @@ export async function createDispatchAction(
       .select("id, status, order_number")
       .in("id", uniqueOrderIds);
 
-    const isSuperAdmin = auth.profile?.role === "super_admin";
     if (isSuperAdmin && (orderFetchErr || !ordersToDispatch || ordersToDispatch.length !== uniqueOrderIds.length)) {
       return {
         success: false,
@@ -162,15 +237,288 @@ export async function createDispatchAction(
       }
     }
 
+    const isMultiStop = uniqueOrderIds.length > 1;
+
+    // Multi-stop dispatches require explicit per-order product allocations
+    if (isMultiStop && (!input.orderAllocations || input.orderAllocations.length === 0)) {
+      return {
+        success: false,
+        message: "Validation error: Multi-stop dispatches require explicit per-order product allocations.",
+        error: "VALIDATION_ERROR",
+      };
+    }
+
+    let payloadAllocations: { order_id: string; product_id: string; quantity_loaded: number }[] | null = null;
+    let payloadItems: { product_id: string; quantity_loaded: number }[] | null = null;
+
+    if (input.orderAllocations && input.orderAllocations.length > 0) {
+      const seenAlloc = new Set<string>();
+      const allocMap = new Map<string, number>();
+
+      for (const alloc of input.orderAllocations) {
+        if (!alloc.orderId || !UUID_REGEX.test(alloc.orderId)) {
+          return {
+            success: false,
+            message: `Validation error: Invalid order identifier format in allocation: ${alloc.orderId}. UUID required.`,
+            error: "VALIDATION_ERROR",
+          };
+        }
+        if (!uniqueOrderIds.includes(alloc.orderId)) {
+          return {
+            success: false,
+            message: `Validation error: Allocation references order ${alloc.orderId} not included in this dispatch.`,
+            error: "VALIDATION_ERROR",
+          };
+        }
+        if (!alloc.productId || !UUID_REGEX.test(alloc.productId)) {
+          return {
+            success: false,
+            message: `Validation error: Invalid product identifier format in allocation: ${alloc.productId}. UUID required.`,
+            error: "VALIDATION_ERROR",
+          };
+        }
+        if (typeof alloc.quantityLoaded !== "number" || !Number.isFinite(alloc.quantityLoaded) || alloc.quantityLoaded < 0) {
+          return {
+            success: false,
+            message: `Validation error: Allocation quantity must be a non-negative finite number for product ${alloc.productId} on order ${alloc.orderId}.`,
+            error: "VALIDATION_ERROR",
+          };
+        }
+
+        const key = `${alloc.orderId}_${alloc.productId}`;
+        if (seenAlloc.has(key)) {
+          return {
+            success: false,
+            message: `Validation error: Duplicate allocation detected for order ${alloc.orderId} and product ${alloc.productId}.`,
+            error: "VALIDATION_ERROR",
+          };
+        }
+        seenAlloc.add(key);
+        allocMap.set(alloc.productId, (allocMap.get(alloc.productId) || 0) + alloc.quantityLoaded);
+      }
+
+      payloadAllocations = input.orderAllocations.map((a) => ({
+        order_id: a.orderId,
+        product_id: a.productId,
+        quantity_loaded: a.quantityLoaded,
+      }));
+
+      // Validate or derive payloadItems
+      if (input.items && input.items.length > 0) {
+        const itemPids = new Set<string>();
+        for (const it of input.items) {
+          if (!it.productId || !UUID_REGEX.test(it.productId)) {
+            return {
+              success: false,
+              message: `Validation error: Invalid product identifier in aggregate cargo: ${it.productId}`,
+              error: "VALIDATION_ERROR",
+            };
+          }
+          if (typeof it.quantityLoaded !== "number" || !Number.isFinite(it.quantityLoaded) || it.quantityLoaded <= 0) {
+            return {
+              success: false,
+              message: `Validation error: Loaded quantity must be a positive finite number for product ${it.productId}.`,
+              error: "VALIDATION_ERROR",
+            };
+          }
+          if (itemPids.has(it.productId)) {
+            return {
+              success: false,
+              message: `Validation error: Duplicate product entry detected in aggregate cargo: ${it.productId}.`,
+              error: "VALIDATION_ERROR",
+            };
+          }
+          itemPids.add(it.productId);
+
+          const sumAlloc = allocMap.get(it.productId) || 0;
+          if (sumAlloc !== it.quantityLoaded) {
+            return {
+              success: false,
+              message: `Validation error: Cargo mismatch for product ${it.productId}: aggregate vehicle cargo (${it.quantityLoaded}) does not equal sum of per-order allocations (${sumAlloc}).`,
+              error: "VALIDATION_ERROR",
+            };
+          }
+        }
+
+        // Verify every positive allocation has corresponding cargo item
+        for (const [pId, sumAlloc] of allocMap.entries()) {
+          if (sumAlloc > 0 && !itemPids.has(pId)) {
+            return {
+              success: false,
+              message: `Validation error: Allocation exists for product ${pId} but is missing from aggregate cargo.`,
+              error: "VALIDATION_ERROR",
+            };
+          }
+        }
+
+        payloadItems = input.items.map((i) => ({
+          product_id: i.productId,
+          quantity_loaded: i.quantityLoaded,
+        }));
+      } else {
+        // Derive aggregate cargo from allocations
+        payloadItems = Array.from(allocMap.entries())
+          .filter(([_, qty]) => qty > 0)
+          .map(([pId, qty]) => ({
+            product_id: pId,
+            quantity_loaded: qty,
+          }));
+      }
+    } else if (input.items && input.items.length > 0) {
+      // Single stop with items payload
+      payloadItems = input.items.map((i) => ({
+        product_id: i.productId,
+        quantity_loaded: i.quantityLoaded,
+      }));
+    }
+
+    // =========================================================================
+    // SERVER-AUTHORITATIVE AVAILABLE-TO-PROMISE (ATP) & STRICT PRIORITY QUEUE
+    // ATP Formula = Physical On-Hand - Active Dispatch Reservations - Pending Commitments
+    // =========================================================================
+    if (input.priorityOverride && (!input.overrideReason || input.overrideReason.trim().length < 5)) {
+      return {
+        success: false,
+        message: "Validation error: Priority override requires a mandatory reason of at least 5 characters.",
+        error: "VALIDATION_ERROR",
+        code: "VALIDATION_ERROR",
+      };
+    }
+
+    try {
+      const { data: allUnassignedOrders } = await supabase
+        .from("orders")
+        .select(`
+          id,
+          order_number,
+          status,
+          week_start,
+          created_at,
+          order_items (
+            product_id,
+            approved_quantity
+          )
+        `)
+        .in("status", ["approved", "preparation", "ready_for_dispatch"]);
+
+      if (allUnassignedOrders && allUnassignedOrders.length > 0) {
+        const { data: allActiveStops } = await supabase
+          .from("dispatch_orders")
+          .select(`
+            order_id,
+            dispatches!inner (
+              status
+            )
+          `)
+          .not("dispatches.status", "in", '("completed","cancelled","failed")');
+
+        const activeDispatchedSet = new Set(
+          (allActiveStops || []).map((s: any) => s.order_id).filter(Boolean)
+        );
+
+        // Sort eligible queue: earliest requested date (week_start) first, creation time tie-breaker
+        const eligibleQueue = allUnassignedOrders
+          .filter((o) => !activeDispatchedSet.has(o.id))
+          .sort((a, b) => {
+            const dateA = a.week_start ? new Date(a.week_start).getTime() : 0;
+            const dateB = b.week_start ? new Date(b.week_start).getTime() : 0;
+            if (dateA !== dateB) return dateA - dateB;
+            const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
+            const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
+            return timeA - timeB;
+          });
+
+        const selectedSet = new Set(uniqueOrderIds);
+        const selectedIndices = eligibleQueue
+          .map((o, idx) => (selectedSet.has(o.id) ? idx : -1))
+          .filter((idx) => idx !== -1);
+
+        if (selectedIndices.length > 0) {
+          const maxSelectedIndex = Math.max(...selectedIndices);
+          const skippedHigherPriorityOrders = eligibleQueue
+            .slice(0, maxSelectedIndex)
+            .filter((o) => !selectedSet.has(o.id));
+
+          if (skippedHigherPriorityOrders.length > 0) {
+            // Aggregate pending commitments from skipped higher-priority orders
+            const pendingCommitments = new Map<string, number>();
+            for (const hpOrder of skippedHigherPriorityOrders) {
+              const rawItems = (hpOrder.order_items as any[]) || [];
+              for (const it of rawItems) {
+                const pid = it.product_id;
+                const qty = Number(it.approved_quantity) || 0;
+                if (pid && qty > 0) {
+                  pendingCommitments.set(pid, (pendingCommitments.get(pid) || 0) + qty);
+                }
+              }
+            }
+
+            const pidsBeingLoaded = (payloadItems || []).map((i) => i.product_id);
+            if (pidsBeingLoaded.length > 0) {
+              const { data: facInv } = await supabase
+                .from("inventory")
+                .select("product_id, quantity, reserved_quantity")
+                .in("product_id", pidsBeingLoaded)
+                .is("branch_id", null);
+
+              const invMap = new Map<string, { onHand: number; reserved: number }>();
+              (facInv || []).forEach((row: any) => {
+                invMap.set(row.product_id, {
+                  onHand: Number(row.quantity) || 0,
+                  reserved: Number(row.reserved_quantity) || 0,
+                });
+              });
+
+              for (const cargo of payloadItems || []) {
+                const inv = invMap.get(cargo.product_id) || { onHand: 0, reserved: 0 };
+                const pending = pendingCommitments.get(cargo.product_id) || 0;
+                const atp = inv.onHand - inv.reserved - pending;
+
+                if (cargo.quantity_loaded > atp) {
+                  if (!input.priorityOverride) {
+                    const firstSkipped = skippedHigherPriorityOrders[0];
+                    return {
+                      success: false,
+                      message: `Priority Violation: Product ${cargo.product_id} (${cargo.quantity_loaded} units requested) exceeds Available-to-Promise (${atp} units available). Higher-priority queued order #${firstSkipped.order_number} holds pending commitments. Priority override with mandatory reason (at least 5 characters) required.`,
+                      error: "PRIORITY_VIOLATION",
+                      code: "PRIORITY_VIOLATION",
+                    };
+                  }
+
+                  if (!input.overrideReason || input.overrideReason.trim().length < 5) {
+                    return {
+                      success: false,
+                      message: "Validation error: Priority override requires a mandatory reason of at least 5 characters.",
+                      error: "VALIDATION_ERROR",
+                      code: "VALIDATION_ERROR",
+                    };
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (atpErr) {
+      console.warn("[createDispatchAction] Non-blocking ATP queue evaluation notice:", atpErr);
+    }
+
+    const targetDriverId = isDeliveryStaff
+      ? auth.user.id
+      : (input.driverId && UUID_REGEX.test(input.driverId) ? input.driverId : auth.user.id || null);
+
     // 0. Primary Transactional Path: rpc_create_dispatch
     const { data: rpcData, error: rpcError } = await supabase.rpc("rpc_create_dispatch", {
       p_order_ids: uniqueOrderIds,
-      p_delivery_staff_id: input.driverId || null,
+      p_delivery_staff_id: targetDriverId,
       p_notes: input.notes || null,
-      p_items: null,
+      p_items: (payloadItems as any) || null,
       p_vehicle_number: input.vehicleNumber.trim().toUpperCase(),
       p_departure_time: input.departureTime?.trim() || null,
       p_loading_bay: input.loadingBay?.trim() || null,
+      p_order_allocations: (payloadAllocations as any) || null,
+      p_priority_override: Boolean(input.priorityOverride),
+      p_override_reason: input.overrideReason?.trim() || null,
     });
 
     if (!rpcError && rpcData && (rpcData as any).success) {
@@ -179,18 +527,40 @@ export async function createDispatchAction(
       const rpcManifest = `DSP-VRV-${rpcDispatchNum}`;
 
       if (auth.user?.id) {
-        await supabase.from("audit_logs").insert({
-          actor_id: auth.user.id,
-          action: "CREATE_DISPATCH",
-          entity_type: "dispatch",
-          entity_id: rpcDispatchId,
-          details: {
-            manifestNumber: rpcManifest,
-            vehicleNumber: input.vehicleNumber,
-            ordersCount: uniqueOrderIds.length,
-            actor: auth.profile?.full_name || auth.user.email,
-          },
-        });
+        try {
+          const { error: auditError } = await supabase.from("audit_logs").insert({
+            actor_id: auth.user.id,
+            action: "CREATE_DISPATCH",
+            entity_type: "dispatch",
+            entity_id: rpcDispatchId,
+            details: {
+              manifestNumber: rpcManifest,
+              vehicleNumber: input.vehicleNumber,
+              ordersCount: uniqueOrderIds.length,
+              actor: auth.profile?.full_name || auth.user.email,
+              priorityOverride: input.priorityOverride || false,
+              overrideReason: input.overrideReason || null,
+            },
+          });
+          if (auditError) {
+            console.warn("[createDispatchAction] Non-blocking audit log insert error:", auditError.message);
+          }
+          if (input.priorityOverride && input.overrideReason) {
+            await supabase.from("audit_logs").insert({
+              actor_id: auth.user.id,
+              action: "PRIORITY_OVERRIDE",
+              entity_type: "dispatch",
+              entity_id: rpcDispatchId,
+              details: {
+                reason: input.overrideReason.trim(),
+                manifestNumber: rpcManifest,
+                ordersCount: uniqueOrderIds.length,
+              },
+            });
+          }
+        } catch (logErr: any) {
+          console.warn("[createDispatchAction] Non-blocking audit log exception:", logErr?.message || logErr);
+        }
       }
 
       return {
@@ -200,125 +570,102 @@ export async function createDispatchAction(
       };
     }
 
-    if (rpcError && rpcError.message && !rpcError.message.includes("does not exist")) {
+    if (rpcError) {
+      console.error("rpc_create_dispatch failed:", rpcError);
+      const isUnavailable =
+        rpcError.code === "PGRST202" ||
+        rpcError.message?.includes("does not exist") ||
+        rpcError.message?.includes("could not find the function");
+
       return {
         success: false,
-        message: `Database failed to create dispatch manifest: ${rpcError.message}`,
-        error: rpcError.code || "DB_ERROR",
+        message: `Failed to create dispatch: ${rpcError.message}`,
+        error: isUnavailable ? "RPC_UNAVAILABLE" : "DISPATCH_FAILED",
+        code: isUnavailable ? "RPC_UNAVAILABLE" : "DISPATCH_FAILED",
       };
     }
-
-    const manifestNumber = `DSP-VRV-${Math.floor(100 + Math.random() * 900)}`;
-
-    // 1. Insert Dispatch (fallback if RPC unavailable)
-    const { data: dispatch, error: dispatchError } = await supabase
-      .from("dispatches")
-      .insert({
-        vehicle_number: input.vehicleNumber.trim().toUpperCase(),
-        delivery_staff_id: input.driverId || null,
-        status: "scheduled",
-        departure_time: input.departureTime?.trim() || null,
-        delivery_notes: input.notes || null,
-      })
-      .select("id, dispatch_number")
-      .single();
-
-    if (dispatchError || !dispatch) {
-      return {
-        success: false,
-        message: `Database failed to create dispatch manifest: ${dispatchError?.message || "Unknown error"}`,
-        error: dispatchError?.code || "DB_ERROR",
-      };
-    }
-
-    // 2. Link orders as dispatch orders / route stops
-    const stopsToInsert = uniqueOrderIds.map((orderId, idx) => ({
-      dispatch_id: dispatch.id,
-      order_id: orderId,
-      sequence: idx + 1,
-      status: "pending",
-    }));
-
-    const { error: stopsError } = await supabase.from("dispatch_orders").insert(stopsToInsert);
-    if (stopsError) {
-      // Rollback newly created dispatch record to avoid leaving an orphaned manifest
-      await supabase.from("dispatches").delete().eq("id", dispatch.id);
-      return {
-        success: false,
-        message: `Dispatch created but attaching stops failed; rolled back manifest: ${stopsError.message}`,
-        error: stopsError.code || "DB_ERROR",
-      };
-    }
-
-    // Update orders status to 'dispatched' with transaction rollback tracking
-    const updatedOrderIds: string[] = [];
-    for (const orderId of uniqueOrderIds) {
-      const { error: orderUpdateErr } = await supabase
-        .from("orders")
-        .update({
-          status: "dispatched",
-          assigned_dispatch_id: dispatch.id,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", orderId);
-
-      if (orderUpdateErr) {
-        // Rollback previously updated orders in this batch to their previous status
-        for (const revertedId of updatedOrderIds) {
-          const original = (ordersToDispatch || []).find((o) => o.id === revertedId);
-          await supabase
-            .from("orders")
-            .update({
-              status: original?.status || "approved",
-              assigned_dispatch_id: null,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", revertedId);
-        }
-        // Rollback stops and dispatch manifest
-        await supabase.from("dispatch_orders").delete().eq("dispatch_id", dispatch.id);
-        await supabase.from("dispatches").delete().eq("id", dispatch.id);
-
-        return {
-          success: false,
-          message: `Failed to update order status during dispatch creation; rolled back all changes: ${orderUpdateErr.message}`,
-          error: orderUpdateErr.code || "DB_ERROR",
-        };
-      }
-      updatedOrderIds.push(orderId);
-    }
-
-    // 3. Audit Log conforming to live schema
-    if (auth.user?.id) {
-      await supabase.from("audit_logs").insert({
-        actor_id: auth.user.id,
-        action: "CREATE_DISPATCH",
-        entity_type: "dispatch",
-        entity_id: dispatch.id,
-        details: {
-          manifestNumber,
-          vehicleNumber: input.vehicleNumber,
-          ordersCount: uniqueOrderIds.length,
-          actor: auth.profile?.full_name || auth.user.email,
-        },
-      });
-    }
-
-    const finalManifestNumber = dispatch.dispatch_number
-      ? `DSP-VRV-${dispatch.dispatch_number}`
-      : manifestNumber;
 
     return {
-      success: true,
-      message: `Manifest ${finalManifestNumber} generated successfully for vehicle ${input.vehicleNumber}.`,
-      data: { dispatchId: dispatch.id, manifestNumber: finalManifestNumber },
+      success: false,
+      message: "Database returned an unexpected dispatch response.",
+      error: "DISPATCH_FAILED",
+      code: "DISPATCH_FAILED",
     };
   } catch (err: any) {
     return {
       success: false,
       message: err.message || "Failed to create dispatch.",
       error: "SERVER_ERROR",
+      code: "SERVER_ERROR",
     };
+  }
+}
+
+/**
+ * Reassigns vehicle or delivery staff during breakdown or vehicle return.
+ * Strictly requires Super Admin authorization and mandatory breakdown reason.
+ */
+export async function reassignDispatchVehicleAction(
+  input: ReassignVehicleInput
+): Promise<ActionResult> {
+  try {
+    const auth = await validateAuthenticatedAction();
+    if (!auth.isAuthorized || !auth.profile) {
+      return { success: false, message: "Authentication required.", error: "UNAUTHENTICATED" };
+    }
+    const role = auth.profile.role?.toLowerCase().replace(/-/g, "_");
+    if (role !== "super_admin") {
+      return {
+        success: false,
+        message: "Unauthorized: Only Super Admin can reassign vehicles during breakdown.",
+        error: "FORBIDDEN",
+      };
+    }
+    if (!input.dispatchId || !UUID_REGEX.test(input.dispatchId)) {
+      return { success: false, message: "Invalid dispatch identifier format.", error: "VALIDATION_ERROR" };
+    }
+    if (!input.vehicleNumber?.trim()) {
+      return { success: false, message: "New vehicle registration number is required.", error: "VALIDATION_ERROR" };
+    }
+    if (!input.breakdownReason || input.breakdownReason.trim().length < 5) {
+      return {
+        success: false,
+        message: "Mandatory audit reason required for vehicle reassignment (minimum 5 characters).",
+        error: "VALIDATION_ERROR",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const { data: rpcData, error: rpcErr } = await supabase.rpc("rpc_update_dispatch_trip", {
+      p_dispatch_id: input.dispatchId,
+      p_vehicle_number: input.vehicleNumber.trim().toUpperCase(),
+      p_notes: input.breakdownReason.trim(),
+    });
+
+    if (rpcErr) {
+      return { success: false, message: rpcErr.message || "Failed to reassign vehicle.", error: rpcErr.code };
+    }
+
+    // Non-blocking application audit log for VEHICLE_BREAKDOWN_REPLACEMENT
+    try {
+      await supabase.from("audit_logs").insert({
+        actor_id: auth.user?.id,
+        action: "VEHICLE_BREAKDOWN_REPLACEMENT",
+        entity_type: "dispatch",
+        entity_id: input.dispatchId,
+        details: {
+          new_vehicle: input.vehicleNumber.trim().toUpperCase(),
+          reason: input.breakdownReason.trim(),
+          reassigned_by: auth.user?.id,
+        },
+      });
+    } catch {
+      // In-database RPC transactionally records breakdown replacement audit
+    }
+
+    return { success: true, message: "Vehicle successfully reassigned.", data: rpcData };
+  } catch (err: any) {
+    return { success: false, message: err?.message || "Internal error during vehicle reassignment.", error: "INTERNAL_ERROR" };
   }
 }
 
@@ -440,97 +787,26 @@ export async function updateStopStatusAction(
       p_delivered_items: rpcDeliveredItems,
     });
 
-    if (!rpcError && rpcData && (rpcData as any).success) {
-      return {
-        success: true,
-        message: `Stop status updated to ${status}.`,
-      };
-    }
-
     if (rpcError) {
-      // Allow fallback ONLY if the RPC function is genuinely not defined in the schema cache (PGRST202)
-      const isFunctionMissing =
-        rpcError.code === "PGRST202" ||
-        (rpcError.message && rpcError.message.includes("function public.rpc_update_delivery_stop"));
-
-      if (!isFunctionMissing) {
-        return {
-          success: false,
-          message: `Failed to update stop status: ${rpcError.message}`,
-          error: rpcError.code || "DB_ERROR",
-        };
-      }
-    }
-
-    const payload: Record<string, any> = {
-      status,
-      delivery_notes: noteText,
-    };
-
-    const { data: updatedStopRows, error } = await supabase
-      .from("dispatch_orders")
-      .update(payload)
-      .eq("dispatch_id", dispatchId)
-      .eq("order_id", orderId)
-      .select("id");
-
-    if (error) {
       return {
         success: false,
-        message: `Failed to update stop status: ${error.message}`,
-        error: error.code || "DB_ERROR",
+        message: `Failed to update stop status: ${rpcError.message}`,
+        error: rpcError.code || "DB_ERROR",
       };
     }
 
-    if (!updatedStopRows || updatedStopRows.length === 0) {
+    if (!rpcData || !(rpcData as any).success) {
       return {
         success: false,
-        message: "No matching route stop found or insufficient permissions to update.",
-        error: "STOP_NOT_UPDATED",
+        message: (rpcData as any)?.error || (rpcData as any)?.message || "Failed to update stop status via transactional RPC.",
+        error: (rpcData as any)?.code || "RPC_EXECUTION_FAILED",
       };
-    }
-
-    // Synchronize orders table status upon terminal delivery status
-    if (status === "delivered" || status === "partially-delivered") {
-      const orderStatus = status === "delivered" ? "delivered" : "partially_delivered";
-      await supabase
-        .from("orders")
-        .update({
-          status: orderStatus,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", orderId);
-    }
-
-    // Synchronize dispatch items in fallback path
-    if (rpcDeliveredItems && rpcDeliveredItems.length > 0) {
-      for (const di of rpcDeliveredItems) {
-        await supabase
-          .from("dispatch_items")
-          .update({
-            quantity_delivered: di.quantity_delivered,
-            quantity_short: di.shortage_quantity,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("dispatch_id", dispatchId)
-          .eq("product_id", di.product_id);
-      }
-    }
-
-    // Audit log
-    if (auth.user?.id) {
-      await supabase.from("audit_logs").insert({
-        actor_id: auth.user.id,
-        action: "UPDATE_STOP_STATUS",
-        entity_type: "dispatch_order",
-        entity_id: `${dispatchId}:${orderId}`,
-        details: { status, failureReason, notes },
-      });
     }
 
     return {
       success: true,
       message: `Stop status updated to ${status}.`,
+      data: rpcData,
     };
   } catch (err: any) {
     return {
@@ -750,6 +1026,8 @@ export async function getDispatchesAction(): Promise<ActionResult<DispatchBatch[
           sequence,
           status,
           delivery_notes,
+          delivered_at,
+          delivered_by,
           orders (
             id,
             order_number,
@@ -812,6 +1090,74 @@ export async function getDispatchesAction(): Promise<ActionResult<DispatchBatch[
       };
     }
 
+    // Batch query receipts and invoices for all stops across all dispatches
+    const allOrderIds: string[] = [];
+    for (const dsp of dbDispatches) {
+      const rawStops = Array.isArray(dsp.dispatch_orders) ? dsp.dispatch_orders : [];
+      for (const s of rawStops) {
+        if (s.order_id) allOrderIds.push(s.order_id);
+      }
+    }
+    const uniqueOrderIds = Array.from(new Set(allOrderIds));
+    const receiptsMap = new Map<string, any>();
+    const invoicesMap = new Map<string, any>();
+
+    if (uniqueOrderIds.length > 0) {
+      try {
+        const [receiptsRes, invoicesRes] = await Promise.all([
+          supabase
+            .from("receipts")
+            .select(`
+              id,
+              order_id,
+              receipt_number,
+              receipt_status,
+              confirmed_by,
+              confirmed_at,
+              notes,
+              profiles:confirmed_by (
+                id,
+                full_name
+              )
+            `)
+            .in("order_id", uniqueOrderIds),
+          supabase
+            .from("invoices")
+            .select("id, order_id, invoice_number, invoice_date, grand_total, status")
+            .in("order_id", uniqueOrderIds),
+        ]);
+
+        if (receiptsRes.data) {
+          for (const r of receiptsRes.data) {
+            const profile = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
+            receiptsMap.set(r.order_id, {
+              id: r.id,
+              receiptNumber: r.receipt_number,
+              receiptStatus: r.receipt_status,
+              confirmedBy: r.confirmed_by,
+              confirmedByName: profile?.full_name || "Branch Administrator",
+              confirmedAt: r.confirmed_at,
+              notes: r.notes || undefined,
+            });
+          }
+        }
+
+        if (invoicesRes.data) {
+          for (const inv of invoicesRes.data) {
+            invoicesMap.set(inv.order_id, {
+              id: inv.id,
+              invoiceNumber: inv.invoice_number,
+              invoiceDate: inv.invoice_date,
+              grandTotal: Number(inv.grand_total || 0),
+              status: inv.status,
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("[getDispatchesAction] Batch fetch receipts/invoices warning:", err);
+      }
+    }
+
     const mappedDispatches: DispatchBatch[] = dbDispatches.map((dsp: any) => {
       const rawStops = Array.isArray(dsp.dispatch_orders) ? dsp.dispatch_orders : [];
       const sortedRawStops = [...rawStops].sort((a, b) => (a.sequence || 1) - (b.sequence || 1));
@@ -860,6 +1206,9 @@ export async function getDispatchesAction(): Promise<ActionResult<DispatchBatch[
           });
         }
 
+        const stopReceipt = receiptsMap.get(s.order_id) || null;
+        const stopInvoice = invoicesMap.get(s.order_id) || null;
+
         return {
           id: s.id,
           orderId: s.order_id,
@@ -873,6 +1222,10 @@ export async function getDispatchesAction(): Promise<ActionResult<DispatchBatch[
           items,
           status: (s.status?.replace(/_/g, "-") || "scheduled") as StopDeliveryStatus,
           deliveryNotes: s.delivery_notes || undefined,
+          deliveredAt: s.delivered_at || undefined,
+          deliveredBy: s.delivered_by || undefined,
+          receipt: stopReceipt,
+          invoice: stopInvoice,
         };
       });
 
@@ -932,6 +1285,7 @@ export interface EligibleDispatchOrder {
   branchName: string; // e.g. "Ice Spot Ollur"
   branchCode: string; // e.g. "BR-OLL-003"
   status: OrderStatus; // "approved" | "preparation" | "ready-for-dispatch"
+  requestedDeliveryDate?: string;
   totalApprovedCrates: number;
   totalApprovedUnits: number;
   items: OrderItem[];
@@ -969,6 +1323,7 @@ export async function getEligibleOrdersForDispatchAction(): Promise<ActionResult
           id,
           order_number,
           branch_id,
+          week_start,
           status,
           created_at,
           branches (
@@ -1056,6 +1411,7 @@ export async function getEligibleOrdersForDispatchAction(): Promise<ActionResult
           branchName: branch?.name || "Ice Spot Branch",
           branchCode: branch?.code || `BR-${(ord.branch_id || "").slice(0, 3).toUpperCase()}`,
           status: (ord.status?.replace(/_/g, "-") || "approved") as OrderStatus,
+          requestedDeliveryDate: ord.week_start || "Next Scheduled Run",
           totalApprovedCrates,
           totalApprovedUnits,
           items,

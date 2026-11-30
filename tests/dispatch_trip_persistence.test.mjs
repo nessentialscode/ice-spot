@@ -689,7 +689,7 @@ test("17. Server action dispatches.ts invokes rpc_update_dispatch_trip with exac
   assert.match(dispatchesSource, /p_status:/, "Must pass p_status");
   assert.match(dispatchesSource, /p_notes:/, "Must pass p_notes");
 
-  // Error handling conformance
+  // Error handling conformance: fail-closed handling without fallback
   assert.match(
     dispatchesSource,
     /if\s*\(!rpcError\s*&&\s*rpcData\s*&&\s*\(rpcData\s+as\s+any\)\.success\)/,
@@ -697,7 +697,7 @@ test("17. Server action dispatches.ts invokes rpc_update_dispatch_trip with exac
   );
   assert.match(
     dispatchesSource,
-    /if\s*\(rpcError\s*&&\s*rpcError\.message\s*&&\s*!rpcError\.message\.includes\(["']does not exist["']\)\)/,
+    /if\s*\(rpcError\)/,
     "Must catch and return descriptive RPC errors"
   );
 });

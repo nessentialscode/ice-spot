@@ -19,7 +19,10 @@ export type DeliveryTripStatus =
   | 'ready'
   | 'in-transit'
   | 'completed'
-  | 'issues';
+  | 'issues'
+  | 'cancelled'
+  | 'failed'
+  | 'return-pending';
 
 export type StopDeliveryStatus =
   | 'pending'
@@ -80,6 +83,7 @@ export interface AdminOrder {
   destinationFactory?: string;
   district: string;
   submittedAt: string;
+  createdAt?: string;
   requestedDeliveryDate: string;
   status: OrderStatus;
   items: OrderItem[];
@@ -91,6 +95,28 @@ export interface AdminOrder {
   amendmentNotes?: string;
   cancelReason?: string;
   assignedDispatchId?: string;
+  deliveredAt?: string;
+  deliveredBy?: string;
+  receipt?: StopReceiptInfo | null;
+  invoice?: StopInvoiceInfo | null;
+}
+
+export interface StopReceiptInfo {
+  id: string;
+  receiptNumber: string;
+  receiptStatus: "intact" | "discrepancy" | "rejected";
+  confirmedBy: string;
+  confirmedByName?: string;
+  confirmedAt: string;
+  notes?: string;
+}
+
+export interface StopInvoiceInfo {
+  id: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  grandTotal: number;
+  status: string;
 }
 
 export interface DispatchStop {
@@ -110,6 +136,10 @@ export interface DispatchStop {
   failureReason?: string;
   arrivedAt?: string;
   completedAt?: string;
+  deliveredAt?: string;
+  deliveredBy?: string;
+  receipt?: StopReceiptInfo | null;
+  invoice?: StopInvoiceInfo | null;
 }
 
 export interface DispatchBatch {
@@ -208,3 +238,6 @@ export interface InventoryAdjustmentLog {
   reason: 'Production Output' | 'Damaged Stock' | 'Inventory Audit' | 'Manual Correction' | 'Dispatch Fulfillment';
   actorName: string;
 }
+
+export * from "./gps";
+

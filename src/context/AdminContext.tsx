@@ -32,6 +32,8 @@ import {
   approveOrderAction,
   rejectOrderAction,
   returnOrderForCorrectionAction,
+  resubmitCorrectedOrderAction,
+  ResubmitOrderInput,
   updateOrderStatusAction,
   confirmOrderReceiptAction,
   getOrdersAction,
@@ -44,7 +46,7 @@ import {
   getEligibleOrdersForDispatchAction,
   DeliveredItemInput,
 } from "@/lib/actions/dispatches";
-import { getItemCrates, getItemSticks } from "@/lib/actions/dispatch-helpers";
+import { getItemSticks } from "@/lib/actions/dispatch-helpers";
 import { toggleBranchStatusAction, setAllBranchesStatusAction } from "@/lib/actions/branches";
 
 interface ToastNotification {
@@ -97,13 +99,23 @@ interface AdminContextType {
   ) => Promise<{ success: boolean; message: string }> | void;
   rejectOrder: (orderId: string, reason: string) => Promise<{ success: boolean; message: string }> | void;
   returnOrderForCorrection: (orderId: string, notes: string) => Promise<{ success: boolean; message: string }> | void;
+  resubmitOrder: (input: {
+    orderId: string;
+    items: { productId: string; crateQuantity: number }[];
+    requestedDeliveryDate?: string;
+    branchNotes?: string;
+  }) => Promise<{ success: boolean; message: string }>;
   createDispatchBatch: (data: {
     vehicleNumber: string;
-    driverId: string;
+    driverId?: string;
     driverName: string;
     orderIds: string[];
     notes?: string;
     departureTime?: string;
+    items?: { productId: string; quantityLoaded: number }[];
+    orderAllocations?: { orderId: string; productId: string; quantityLoaded: number }[];
+    priorityOverride?: boolean;
+    overrideReason?: string;
   }) => Promise<{ success: boolean; message: string; dispatchId?: string; manifestNumber?: string }> | string;
   syncDispatchesFromServer: () => Promise<void>;
   updateDispatchLoadingChecklist: (
@@ -305,7 +317,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
               destinationFactory: "Varavoor Factory",
               district: "Thrissur",
               submittedAt: "Recent",
-              requestedDeliveryDate: "Next Scheduled Run",
+              requestedDeliveryDate: eo.requestedDeliveryDate || "Next Scheduled Run",
               status: eo.status,
               totalUnitsRequested: eo.totalApprovedUnits,
               totalUnitsApproved: eo.totalApprovedUnits,
@@ -473,6 +485,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           requestedQuantity: it.requestedPacks,
         })),
         notes: data.notes,
+        requestedDeliveryDate: data.requestedDeliveryDate,
       })
         .then((res) => {
           if (!res.success) {
@@ -881,14 +894,103 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     return { success: true, message: "Order returned for correction." };
   };
 
+  // 7b. Resubmit Order (Branch Admin)
+  const resubmitOrder = async (input: {
+    orderId: string;
+    items: { productId: string; crateQuantity: number }[];
+    requestedDeliveryDate?: string;
+    branchNotes?: string;
+  }): Promise<{ success: boolean; message: string }> => {
+    if (!input.orderId) {
+      showToast("Order identifier required to resubmit.", "error");
+      return { success: false, message: "Order identifier required" };
+    }
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (UUID_REGEX.test(input.orderId)) {
+      try {
+        const res = await resubmitCorrectedOrderAction(input);
+        if (!res.success) {
+          showToast(res.message || "Failed to resubmit order.", "error");
+          return { success: false, message: res.message };
+        }
+      } catch (err: any) {
+        showToast(`Server error: ${err?.message || "Failed to resubmit order"}`, "error");
+        return { success: false, message: err?.message || "Server error" };
+      }
+    }
+
+    const now = new Date();
+    const timestamp = now.toLocaleDateString("en-IN", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    const updated = orders.map((ord) => {
+      if (ord.id !== input.orderId) return ord;
+      const updatedItems = ord.items.map((it) => {
+        const match = input.items.find((item) => item.productId === it.productId);
+        if (match) {
+          return {
+            ...it,
+            requestedPacks: match.crateQuantity,
+            requestedUnits: match.crateQuantity * 10,
+            approvedPacks: 0,
+            approvedUnits: 0,
+          };
+        }
+        return it;
+      });
+      const totalCrates = updatedItems.reduce((acc, it) => acc + (it.requestedPacks || 0), 0);
+      return {
+        ...ord,
+        status: "submitted" as OrderStatus,
+        submittedAt: timestamp,
+        requestedDeliveryDate: input.requestedDeliveryDate || ord.requestedDeliveryDate,
+        branchNotes: input.branchNotes !== undefined ? input.branchNotes : ord.branchNotes,
+        items: updatedItems,
+        totalUnitsRequested: totalCrates * 10,
+        totalUnitsApproved: 0,
+        timeline: [
+          ...ord.timeline,
+          {
+            id: `tl-${ord.id}-${Date.now()}`,
+            timestamp,
+            status: "submitted" as OrderStatus,
+            actorName: "Branch Admin",
+            actorRole: "Branch Admin",
+            note: `Order corrected and resubmitted to Varavoor Factory (${totalCrates} crates)`,
+          },
+        ],
+      };
+    });
+
+    setOrders(updated);
+    persistState({ orders: updated });
+
+    if (UUID_REGEX.test(input.orderId)) {
+      syncOrdersFromServer().catch(() => {});
+    }
+
+    showToast("Order resubmitted for Varavoor Factory review.", "success");
+    return { success: true, message: "Order resubmitted." };
+  };
+
   // 8. Create Dispatch Batch
   const createDispatchBatch = async (data: {
     vehicleNumber: string;
-    driverId: string;
+    driverId?: string;
     driverName: string;
     orderIds: string[];
     notes?: string;
     departureTime?: string;
+    items?: { productId: string; quantityLoaded: number }[];
+    orderAllocations?: { orderId: string; productId: string; quantityLoaded: number }[];
+    priorityOverride?: boolean;
+    overrideReason?: string;
   }): Promise<{ success: boolean; message: string; dispatchId?: string; manifestNumber?: string }> => {
     const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const hasServerUUIDs = data.orderIds.length > 0 && data.orderIds.every((id) => UUID_REGEX.test(id));
@@ -903,6 +1005,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           orderIds: data.orderIds,
           notes: data.notes,
           departureTime: data.departureTime,
+          items: data.items,
+          orderAllocations: data.orderAllocations,
+          priorityOverride: data.priorityOverride,
+          overrideReason: data.overrideReason,
         });
 
         if (!res.success || !res.data) {
@@ -969,7 +1075,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       id: dispatchId,
       manifestNumber,
       vehicleNumber: data.vehicleNumber,
-      driverId: data.driverId,
+      driverId: data.driverId || "drv-01",
       driverName: data.driverName,
       driverPhone: driverUser?.phone || "+91 98460 00000",
       dispatchDate: today,
@@ -1245,7 +1351,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         return stop;
       });
 
-      const allCompleted = updatedStops.every((s) => s.status === "delivered" || s.status === "failed");
+      const allCompleted = updatedStops.every((s) => s.status === "delivered" || s.status === "partially-delivered" || s.status === "failed");
 
       return {
         ...dsp,
@@ -1454,6 +1560,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       // 1. Invoke server action with strict authorization & RPC execution
       const serverResult = await confirmOrderReceiptAction({
         orderId,
+        dispatchId: targetOrder.assignedDispatchId,
         receiptStatus,
         notes:
           discrepancyNotes ||
@@ -1897,6 +2004,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         approveOrder,
         rejectOrder,
         returnOrderForCorrection,
+        resubmitOrder,
         createDispatchBatch,
         updateDispatchLoadingChecklist,
         updateDispatchTrip,

@@ -1,7 +1,6 @@
 import "server-only";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { Database } from "./database.types";
 
 /**
  * Creates a server-side Supabase client for Server Components, Route Handlers, and Server Actions.

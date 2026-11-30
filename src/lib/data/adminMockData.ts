@@ -1,5 +1,4 @@
 import { FLAVOURS } from "@/lib/data/flavours";
-import { BRANCHES } from "@/lib/data/branches";
 import {
   AdminProduct,
   AdminOrder,

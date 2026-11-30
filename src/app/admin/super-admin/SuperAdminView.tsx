@@ -7,8 +7,14 @@ import { BranchOperationsSection } from "@/components/admin/BranchOperationsSect
 import { AddFlavourModal } from "@/components/admin/AddFlavourModal";
 import { PrintablePackingSlip } from "@/components/admin/PrintablePackingSlip";
 import { OrderDetailModal } from "@/components/admin/OrderDetailModal";
+import { InvoiceModal } from "@/components/admin/InvoiceModal";
+import { downloadInvoiceDocument } from "@/lib/utils/invoiceDownload";
+import { getInvoiceForOrderAction } from "@/lib/actions/invoices";
 import { useAdmin } from "@/context/AdminContext";
-import { AdminOrder, DispatchBatch } from "@/types/admin";
+import { AdminOrder, DispatchBatch, Invoice } from "@/types/admin";
+import { LiveGpsFleetMap } from "@/components/admin/LiveGpsFleetMap";
+import { DispatchSetupSection } from "@/components/admin/DispatchSetupSection";
+import { ReceiveShipmentModal } from "@/components/admin/ReceiveShipmentModal";
 import {
   Boxes,
   Plus,
@@ -21,7 +27,13 @@ import {
   ArrowRight,
   TrendingUp,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
+  FileText,
+  Download,
+  Eye,
+  Clock,
+  Calendar,
+  PackageCheck,
 } from "lucide-react";
 
 interface SuperAdminViewProps {
@@ -48,6 +60,84 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
   const [isAddFlavourModalOpen, setIsAddFlavourModalOpen] = useState(false);
   const [selectedDispatchForPrint, setSelectedDispatchForPrint] = useState<DispatchBatch | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<AdminOrder | null>(null);
+  const [receivingOrder, setReceivingOrder] = useState<{ order: AdminOrder; dispatch?: DispatchBatch } | null>(null);
+  const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
+  const [isInvoiceLoading, setIsInvoiceLoading] = useState(false);
+
+  const handleViewInvoice = async (orderId: string, stopInvoice?: any) => {
+    if (!orderId) {
+      showToast("No order linked to this stop.", "info");
+      return;
+    }
+    setIsInvoiceLoading(true);
+    try {
+      const res = await getInvoiceForOrderAction(orderId);
+      if (res.success && res.data) {
+        setViewingInvoice(res.data);
+      } else if (stopInvoice) {
+        setViewingInvoice({
+          id: stopInvoice.id,
+          invoiceNumber: stopInvoice.invoiceNumber,
+          orderId,
+          orderNumber: orderId.slice(0, 8),
+          branchId: "",
+          branchName: "Ice Spot Branch",
+          invoiceDate: stopInvoice.invoiceDate,
+          subtotal: stopInvoice.grandTotal,
+          taxRate: 0,
+          taxAmount: 0,
+          grandTotal: stopInvoice.grandTotal,
+          status: stopInvoice.status || "issued",
+          items: [],
+        });
+      } else {
+        showToast(res.message || "Invoice not available for this stop yet.", "info");
+      }
+    } catch (err: any) {
+      showToast(err.message || "Failed to load invoice.", "error");
+    } finally {
+      setIsInvoiceLoading(false);
+    }
+  };
+
+  const handleDownloadInvoice = async (orderId: string, manifestNumber?: string, stopInvoice?: any) => {
+    if (!orderId) {
+      showToast("No order linked to this stop.", "info");
+      return;
+    }
+    setIsInvoiceLoading(true);
+    try {
+      const res = await getInvoiceForOrderAction(orderId);
+      if (res.success && res.data) {
+        downloadInvoiceDocument(res.data, manifestNumber);
+        showToast(`Downloading invoice ${res.data.invoiceNumber}...`, "success");
+      } else if (stopInvoice) {
+        const fallbackInv: Invoice = {
+          id: stopInvoice.id,
+          invoiceNumber: stopInvoice.invoiceNumber,
+          orderId,
+          orderNumber: orderId.slice(0, 8),
+          branchId: "",
+          branchName: "Ice Spot Branch",
+          invoiceDate: stopInvoice.invoiceDate,
+          subtotal: stopInvoice.grandTotal,
+          taxRate: 0,
+          taxAmount: 0,
+          grandTotal: stopInvoice.grandTotal,
+          status: stopInvoice.status || "issued",
+          items: [],
+        };
+        downloadInvoiceDocument(fallbackInv, manifestNumber);
+        showToast(`Downloading invoice ${fallbackInv.invoiceNumber}...`, "success");
+      } else {
+        showToast(res.message || "Invoice not available for this stop yet.", "info");
+      }
+    } catch (err: any) {
+      showToast(err.message || "Failed to download invoice.", "error");
+    } finally {
+      setIsInvoiceLoading(false);
+    }
+  };
 
   const handleStockIncrement = (productId: string, productName: string) => {
     adjustInventory(productId, 100, "Production Output");
@@ -336,8 +426,12 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
 
       {/* 5. VEHICLE STATUS SECTION */}
       {activeSection === "VEHICLE STATUS" && (
-        <div className="bg-white rounded-2xl sm:rounded-[22px] border border-slate-200/90 shadow-xs p-4 sm:p-7 animate-in fade-in duration-200 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-slate-100 gap-2">
+        <div className="space-y-6 animate-in fade-in duration-200">
+          {/* Live Fleet GPS Map */}
+          <LiveGpsFleetMap />
+
+          <div className="bg-white rounded-2xl sm:rounded-[22px] border border-slate-200/90 shadow-xs p-4 sm:p-7 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-slate-100 gap-2">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-100 text-sky-700 flex items-center justify-center flex-shrink-0">
                 <Truck className="w-5 h-5" />
@@ -352,8 +446,19 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
               </div>
             </div>
 
-            <div className="text-xs font-bold text-slate-500">
-              {dispatches.length} Vehicle Batches on Record &bull; {fleetVehicles.length} Registered Fleet Vans
+            <div className="flex items-center gap-3">
+              <div className="text-xs font-bold text-slate-500 hidden sm:block">
+                {dispatches.length} Batches &bull; {fleetVehicles.length} Registered Vans
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveSection("DISPATCH & LOGISTICS SETUP")}
+                className="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-gradient-to-r from-[#D83162] to-[#B51B47] hover:from-[#B51B47] hover:to-[#6D0C27] text-white shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                title="Schedule new cold-chain logistics dispatch"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>Set Up Dispatch</span>
+              </button>
             </div>
           </div>
 
@@ -414,6 +519,24 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                               <span>SCHEDULED</span>
                             </span>
                           )}
+                          {dispatch.status === "return-pending" && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-800 border border-purple-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse"></span>
+                              <span>RETURN PENDING</span>
+                            </span>
+                          )}
+                          {dispatch.status === "cancelled" && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                              <span>CANCELLED</span>
+                            </span>
+                          )}
+                          {dispatch.status === "failed" && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-800 border border-red-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-red-500"></span>
+                              <span>FAILED</span>
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -422,6 +545,140 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                         <span>Cargo: <strong>{crateCount} Crates</strong> ({dispatch.totalUnits} sticks)</span>
                         <span>Date: <strong>{dispatch.dispatchDate}</strong></span>
                       </div>
+
+                      {/* Route Stops with Two-Stage Delivery Verification & Order-Linked Invoices */}
+                      {dispatch.stops && dispatch.stops.length > 0 && (
+                        <div className="mt-3 space-y-2">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                            Route Stops &bull; Two-Stage Verification &bull; Invoices
+                          </span>
+                          {dispatch.stops.map((stop) => {
+                            const stopCrates = stop.items.reduce(
+                              (sum, it) => sum + (it.approvedPacks || it.requestedPacks),
+                              0
+                            );
+                            const isStaffDelivered =
+                              stop.status === "delivered" ||
+                              stop.status === "partially-delivered" ||
+                              Boolean(stop.deliveredAt);
+                            const isBranchConfirmed = Boolean(stop.receipt);
+
+                            const invoiceNum =
+                              stop.invoice?.invoiceNumber ||
+                              `INV-2026-${(stop.orderNumber || "10001").replace(/\D/g, "")}`;
+                            const invoiceTotal =
+                              stop.invoice?.grandTotal || stopCrates * 250;
+                            const invoiceStatus = stop.invoice?.status || "Issued";
+
+                            return (
+                              <div
+                                key={stop.id || stop.orderId}
+                                className="p-2.5 bg-slate-50/70 rounded-xl border border-slate-200/80 text-xs flex flex-col gap-2"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                                      <span className="w-5 h-5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                                        {stop.sequence}
+                                      </span>
+                                      <span>{stop.branchName}</span>
+                                    </div>
+                                    <p className="text-[10px] text-slate-500 ml-6 mt-0.5">
+                                      {stop.orderNumber} &bull; {stopCrates} Crates ({stopCrates * 10} sticks)
+                                    </p>
+                                  </div>
+
+                                  {/* Two-Stage Status */}
+                                  <div>
+                                    {!isStaffDelivered ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                        <Clock className="w-3 h-3 text-amber-500" />
+                                        <span>Awaiting Delivery</span>
+                                      </span>
+                                    ) : !isBranchConfirmed ? (
+                                      <div className="flex items-center gap-2">
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                                          <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse"></span>
+                                          <span>Delivered &bull; Awaiting Parlour Receipt</span>
+                                        </span>
+                                        <button
+                                          onClick={() => {
+                                            const linkedOrder = orders.find((o) => o.id === stop.orderId);
+                                            if (linkedOrder) {
+                                              setReceivingOrder({ order: linkedOrder, dispatch });
+                                            } else {
+                                              const synthOrder: AdminOrder = {
+                                                id: stop.orderId,
+                                                orderNumber: stop.orderNumber,
+                                                branchId: stop.branchId,
+                                                branchName: stop.branchName,
+                                                district: stop.district,
+                                                submittedAt: dispatch.dispatchDate,
+                                                requestedDeliveryDate: dispatch.dispatchDate,
+                                                status: "delivered",
+                                                assignedDispatchId: dispatch.id,
+                                                totalUnitsRequested: stop.items.reduce((sum, it) => sum + it.requestedUnits, 0),
+                                                totalUnitsApproved: stop.items.reduce((sum, it) => sum + (it.approvedUnits || it.requestedUnits), 0),
+                                                items: stop.items,
+                                                timeline: [],
+                                              };
+                                              setReceivingOrder({ order: synthOrder, dispatch });
+                                            }
+                                          }}
+                                          type="button"
+                                          className="px-2 py-0.5 text-[10px] font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
+                                        >
+                                          <PackageCheck className="w-3 h-3 text-emerald-400" />
+                                          <span>Confirm Receipt</span>
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                        <span>Received &amp; Verified</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Order-Linked Invoice Line */}
+                                <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px] gap-2 flex-wrap">
+                                  <div className="flex items-center gap-1.5 text-slate-600">
+                                    <FileText className="w-3.5 h-3.5 text-[#D83162] flex-shrink-0" />
+                                    <span>
+                                      <strong>{invoiceNum}</strong> &bull; &#8377;{Number(invoiceTotal).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                    </span>
+                                    <span className="text-[9px] px-1 py-0.2 bg-slate-200 uppercase font-bold text-slate-700 rounded">
+                                      {invoiceStatus}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      onClick={() => handleViewInvoice(stop.orderId, stop.invoice)}
+                                      type="button"
+                                      disabled={isInvoiceLoading}
+                                      className="px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-md transition-all flex items-center gap-1 cursor-pointer shadow-2xs disabled:opacity-50"
+                                    >
+                                      <Eye className="w-3 h-3 text-slate-500" />
+                                      <span>View</span>
+                                    </button>
+                                    <button
+                                      onClick={() => handleDownloadInvoice(stop.orderId, dispatch.manifestNumber, stop.invoice)}
+                                      type="button"
+                                      disabled={isInvoiceLoading}
+                                      className="px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-md transition-all flex items-center gap-1 cursor-pointer shadow-2xs disabled:opacity-50"
+                                    >
+                                      <Download className="w-3 h-3 text-[#D83162]" />
+                                      <span>Download</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
 
                     {/* Action */}
@@ -440,6 +697,16 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
               })}
             </div>
           )}
+          </div>
+        </div>
+      )}
+
+      {/* 6. DISPATCH & LOGISTICS SETUP SECTION */}
+      {activeSection === "DISPATCH & LOGISTICS SETUP" && (
+        <div className="animate-in fade-in duration-200">
+          <DispatchSetupSection
+            onDispatchCreated={() => setActiveSection("VEHICLE STATUS")}
+          />
         </div>
       )}
 
@@ -464,6 +731,23 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
         <OrderDetailModal
           order={selectedOrder}
           onClose={() => setSelectedOrder(null)}
+        />
+      )}
+
+      {/* Commercial Invoice Modal */}
+      {viewingInvoice && (
+        <InvoiceModal
+          invoice={viewingInvoice}
+          onClose={() => setViewingInvoice(null)}
+        />
+      )}
+
+      {/* Shipment Receipt & Inventory Reconciliation Modal */}
+      {receivingOrder && (
+        <ReceiveShipmentModal
+          order={receivingOrder.order}
+          dispatch={receivingOrder.dispatch}
+          onClose={() => setReceivingOrder(null)}
         />
       )}
     </AdminShell>

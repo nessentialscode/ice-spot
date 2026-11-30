@@ -143,6 +143,56 @@ export async function validateSuperAdminAction(): Promise<{
 }
 
 /**
+ * Validates that the request comes from an authenticated, active user with
+ * Super Admin or Factory Admin privileges (specifically for live GPS fleet tracking).
+ * Branch Admin and Delivery Staff are strictly forbidden.
+ */
+export async function validateGpsViewerAction(): Promise<{
+  isAuthorized: boolean;
+  user?: { id: string; email?: string };
+  profile?: UserProfile;
+  error?: string;
+  message?: string;
+}> {
+  const { user, profile, error } = await getAuthenticatedProfile();
+
+  if (!user || error === "unauthenticated") {
+    return {
+      isAuthorized: false,
+      error: "UNAUTHENTICATED",
+      message: "Authentication required to view live GPS tracking.",
+    };
+  }
+
+  if (!profile || error === "profile_missing") {
+    return {
+      isAuthorized: false,
+      error: "PROFILE_MISSING",
+      message: "No profile found for authenticated account.",
+    };
+  }
+
+  if (!profile.is_active || error === "profile_inactive") {
+    return {
+      isAuthorized: false,
+      error: "PROFILE_INACTIVE",
+      message: "Account is deactivated. Access denied.",
+    };
+  }
+
+  const normalizedRole = profile.role.toLowerCase().replace(/-/g, "_");
+  if (normalizedRole !== "super_admin" && normalizedRole !== "factory_admin") {
+    return {
+      isAuthorized: false,
+      error: "FORBIDDEN",
+      message: "Live GPS fleet tracking is restricted to Super Admin and Factory Headquarters.",
+    };
+  }
+
+  return { isAuthorized: true, user, profile };
+}
+
+/**
  * Validates that the request comes from an authenticated, active user.
  * For use in Server Actions.
  */

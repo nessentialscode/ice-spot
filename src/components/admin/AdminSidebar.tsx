@@ -8,12 +8,14 @@ import { useAdmin } from "@/context/AdminContext";
 import {
   LayoutDashboard,
   ClipboardList,
+  ClipboardCheck,
   Boxes,
   Truck,
   Store,
   MapPin,
   ExternalLink,
   RotateCcw,
+  Calendar,
   X
 } from "lucide-react";
 
@@ -54,7 +56,7 @@ export function AdminSidebar({
   userRole,
 }: AdminSidebarProps) {
   const pathname = usePathname();
-  const { demoRole, orders, products, dispatches, resetDemoData } = useAdmin();
+  const { orders, products, dispatches, resetDemoData } = useAdmin();
 
   // Determine active section (supports new currentSection or legacy currentTab)
   const activeSectionId = currentSection || currentTab;
@@ -69,6 +71,14 @@ export function AdminSidebar({
   const activeDispatchesCount = dispatches.filter(
     (d) => d.status === "in-transit" || d.status === "loading"
   ).length;
+  const branchCorrectionCount = orders.filter((o) => {
+    const s = o.status.replace(/_/g, "-");
+    return s === "amendment-requested";
+  }).length;
+  const approvedOrdersCount = orders.filter((o) => {
+    const s = o.status.replace(/_/g, "-");
+    return (s === "approved" || s === "preparation" || s === "ready-for-dispatch") && !o.assignedDispatchId;
+  }).length;
 
   // 1. EXACT SUPER ADMIN SECTIONS
   const superAdminNav: NavItem[] = [
@@ -89,6 +99,13 @@ export function AdminSidebar({
       badgeColor: "rose",
     },
     {
+      id: "DISPATCH & LOGISTICS SETUP",
+      label: "DISPATCH & LOGISTICS SETUP",
+      icon: Calendar,
+      badge: approvedOrdersCount > 0 ? `${approvedOrdersCount} Ready` : undefined,
+      badgeColor: "rose",
+    },
+    {
       id: "VEHICLE STATUS",
       label: "VEHICLE STATUS",
       icon: Truck,
@@ -101,6 +118,13 @@ export function AdminSidebar({
   const branchAdminNav: NavItem[] = [
     { id: "DASHBOARD", label: "DASHBOARD", icon: LayoutDashboard },
     { id: "WEEKLY STOCK ORDER", label: "WEEKLY STOCK ORDER", icon: ClipboardList },
+    {
+      id: "ORDER DETAILS",
+      label: "ORDER DETAILS",
+      icon: ClipboardCheck,
+      badge: branchCorrectionCount > 0 ? `${branchCorrectionCount} Action` : undefined,
+      badgeColor: "amber",
+    },
     { id: "INCOMING FACTORY DELIVERY", label: "INCOMING FACTORY DELIVERY", icon: Truck },
   ];
 

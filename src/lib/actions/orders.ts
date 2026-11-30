@@ -19,7 +19,20 @@ export interface CreateOrderInput {
   branchId: string;
   items: CreateOrderItemInput[];
   weekStart?: string;
+  requestedDeliveryDate?: string;
   notes?: string;
+}
+
+export interface ResubmitOrderItemInput {
+  productId: string;
+  crateQuantity: number;
+}
+
+export interface ResubmitOrderInput {
+  orderId: string;
+  items: ResubmitOrderItemInput[];
+  requestedDeliveryDate?: string;
+  branchNotes?: string;
 }
 
 export interface ActionResult<T = any> {
@@ -34,8 +47,8 @@ const ALLOWED_ORDER_TRANSITIONS: Record<string, string[]> = {
   draft: ["submitted", "cancelled"],
   submitted: ["under_review", "approved", "cancelled", "amendment_requested"],
   under_review: ["approved", "cancelled", "submitted", "amendment_requested"],
-  approved: ["preparation", "ready_for_dispatch", "cancelled", "amendment_requested"],
-  preparation: ["ready_for_dispatch", "cancelled", "amendment_requested"],
+  approved: ["preparation", "ready_for_dispatch", "cancelled"],
+  preparation: ["ready_for_dispatch", "cancelled"],
   ready_for_dispatch: ["dispatched", "cancelled"],
   dispatched: ["delivered", "partially_delivered"],
   delivered: [],
@@ -106,7 +119,10 @@ export async function createOrderAction(
       }
     }
 
-    const weekStart = input.weekStart || getDefaultWeekStart();
+    const rawDeliveryDate = (input.requestedDeliveryDate || input.weekStart || "").trim();
+    const weekStart = /^\d{4}-\d{2}-\d{2}$/.test(rawDeliveryDate)
+      ? rawDeliveryDate
+      : getDefaultWeekStart();
     const supabase = await createServerSupabaseClient();
 
     // Enforce server-side authorized branch identity (do not trust unverified client branch ID)
@@ -500,6 +516,223 @@ export async function requestOrderAmendmentAction(
 }
 
 /**
+ * Resubmits an order returned for correction or draft.
+ * Updates order line items, sets status back to 'submitted', and clears correction state
+ * while strictly preserving original order ID and order number.
+ */
+export async function resubmitCorrectedOrderAction(
+  input: ResubmitOrderInput
+): Promise<ActionResult<{ orderId: string; orderNumber: string }>> {
+  try {
+    const auth = await validateAuthenticatedAction();
+    if (!auth.isAuthorized || !auth.user || !auth.profile) {
+      return {
+        success: false,
+        message: "Authentication required to resubmit orders.",
+        error: "UNAUTHENTICATED",
+      };
+    }
+
+    if (!input.orderId || !UUID_REGEX.test(input.orderId)) {
+      return {
+        success: false,
+        message: "Invalid order identifier format (UUID required).",
+        error: "INVALID_IDENTIFIER",
+      };
+    }
+
+    if (!Array.isArray(input.items) || input.items.length === 0) {
+      return {
+        success: false,
+        message: "At least one product crate quantity must be specified.",
+        error: "VALIDATION_ERROR",
+      };
+    }
+
+    // Explicit validation of every submitted item (fail-closed, no silent filtering)
+    const seenProductIds = new Set<string>();
+
+    for (const it of input.items) {
+      if (!it || typeof it !== "object") {
+        return {
+          success: false,
+          message: "Malformed item entry in resubmission list.",
+          error: "VALIDATION_ERROR",
+        };
+      }
+
+      if (!it.productId) {
+        return {
+          success: false,
+          message: "Product identifier is required for all submitted items.",
+          error: "MISSING_PRODUCT_ID",
+        };
+      }
+
+      if (!UUID_REGEX.test(it.productId)) {
+        return {
+          success: false,
+          message: `Invalid product identifier format: ${it.productId}`,
+          error: "INVALID_PRODUCT_ID",
+        };
+      }
+
+      if (seenProductIds.has(it.productId)) {
+        return {
+          success: false,
+          message: `Duplicate product line detected: ${it.productId}`,
+          error: "DUPLICATE_PRODUCT",
+        };
+      }
+      seenProductIds.add(it.productId);
+
+      if (
+        it.crateQuantity === null ||
+        it.crateQuantity === undefined ||
+        typeof it.crateQuantity !== "number" ||
+        isNaN(it.crateQuantity)
+      ) {
+        return {
+          success: false,
+          message: `Numerical crate quantity required for product ${it.productId}.`,
+          error: "VALIDATION_ERROR",
+        };
+      }
+
+      if (!Number.isInteger(it.crateQuantity)) {
+        return {
+          success: false,
+          message: `Invalid crate quantity for product ${it.productId}. Must be an integer.`,
+          error: "VALIDATION_ERROR",
+        };
+      }
+
+      if (it.crateQuantity <= 0) {
+        return {
+          success: false,
+          message: `Invalid crate quantity for product ${it.productId}. Must be greater than zero.`,
+          error: "VALIDATION_ERROR",
+        };
+      }
+    }
+
+    const supabase = await createServerSupabaseClient();
+
+    // 1. Fetch current order to verify ownership and eligible state
+    const { data: order, error: orderFetchErr } = await supabase
+      .from("orders")
+      .select("id, order_number, branch_id, status, notes, week_start, approved_at")
+      .eq("id", input.orderId)
+      .single();
+
+    if (orderFetchErr || !order) {
+      return {
+        success: false,
+        message: "Order not found.",
+        error: "NOT_FOUND",
+      };
+    }
+
+    if (order.approved_at) {
+      return {
+        success: false,
+        message: "Order has already been approved and cannot be resubmitted or modified.",
+        error: "ORDER_ALREADY_APPROVED",
+      };
+    }
+
+    // Explicit Role Authorization: Only super_admin and branch_admin are permitted
+    const normalizedRole = auth.profile.role?.toLowerCase().replace(/-/g, "_");
+    if (normalizedRole !== "super_admin" && normalizedRole !== "branch_admin") {
+      return {
+        success: false,
+        message: "Unauthorized: Only Super Admin and Branch Admin can resubmit orders.",
+        error: "FORBIDDEN",
+      };
+    }
+
+    // Branch Admin branch-isolation check
+    if (normalizedRole === "branch_admin") {
+      if (!auth.profile.branch_id || order.branch_id !== auth.profile.branch_id) {
+        return {
+          success: false,
+          message: "Unauthorized: You can only resubmit orders for your assigned branch.",
+          error: "FORBIDDEN",
+        };
+      }
+    }
+
+    const currentStatus = order.status ? order.status.replace(/-/g, "_") : "";
+    if (
+      currentStatus !== "amendment_requested" &&
+      currentStatus !== "draft" &&
+      currentStatus !== "submitted"
+    ) {
+      return {
+        success: false,
+        message: `Order cannot be resubmitted from status '${order.status}'. Only orders awaiting correction or draft can be resubmitted.`,
+        error: "INVALID_STATUS",
+      };
+    }
+
+    // Prepare date
+    let formattedDeliveryDate: string | undefined = undefined;
+    if (input.requestedDeliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(input.requestedDeliveryDate.trim())) {
+      formattedDeliveryDate = input.requestedDeliveryDate.trim();
+    }
+
+    // 2. Authoritative database RPC execution (sole database mutation path)
+    const rpcPayload = {
+      p_order_id: input.orderId,
+      p_week_start: formattedDeliveryDate || order.week_start || getDefaultWeekStart(),
+      p_notes: input.branchNotes !== undefined ? input.branchNotes.trim() : order.notes,
+      p_items: input.items.map((it) => ({
+        product_id: it.productId,
+        quantity: it.crateQuantity,
+      })),
+    };
+
+    const { data: rpcRes, error: rpcErr } = await supabase.rpc("rpc_resubmit_order", rpcPayload);
+
+    if (rpcErr) {
+      return {
+        success: false,
+        message: rpcErr.message || "Failed to resubmit order via database procedure.",
+        error: rpcErr.code || "RPC_ERROR",
+      };
+    }
+
+    if (!rpcRes || !rpcRes.success) {
+      return {
+        success: false,
+        message: rpcRes?.message || "Order resubmission failed to complete.",
+        error: "RESUBMISSION_FAILED",
+      };
+    }
+
+    try {
+      revalidatePath("/admin/super-admin");
+      revalidatePath("/admin/branch");
+    } catch {}
+
+    return {
+      success: true,
+      message: `Order #ORD-2026-${order.order_number} has been updated and resubmitted to Varavoor Factory.`,
+      data: {
+        orderId: order.id,
+        orderNumber: `ORD-2026-${order.order_number}`,
+      },
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err?.message || "An unexpected error occurred while resubmitting order.",
+      error: "SERVER_ERROR",
+    };
+  }
+}
+
+/**
  * Saves or updates a draft order.
  */
 export async function saveOrderDraftAction(
@@ -524,7 +757,10 @@ export async function saveOrderDraftAction(
     }
 
     const supabase = await createServerSupabaseClient();
-    const weekStart = input.weekStart || getDefaultWeekStart();
+    const rawDeliveryDate = (input.requestedDeliveryDate || input.weekStart || "").trim();
+    const weekStart = /^\d{4}-\d{2}-\d{2}$/.test(rawDeliveryDate)
+      ? rawDeliveryDate
+      : getDefaultWeekStart();
 
     const { data: orderData, error: orderError } = await supabase
       .from("orders")
@@ -593,6 +829,9 @@ export async function saveOrderDraftAction(
 
 /**
  * Confirms shipment receipt for a branch's delivery.
+ * Enforces strict two-stage delivery verification and branch isolation:
+ * Stage 1: Delivery staff marks stop delivered.
+ * Stage 2: Destination branch owner confirms physical receipt.
  */
 export async function confirmOrderReceiptAction(data: {
   orderId: string;
@@ -610,8 +849,27 @@ export async function confirmOrderReceiptAction(data: {
 }): Promise<ActionResult> {
   try {
     const auth = await validateAuthenticatedAction();
-    if (!auth.isAuthorized) {
+    if (!auth.isAuthorized || !auth.profile) {
       return { success: false, message: "Authentication required.", error: "UNAUTHENTICATED" };
+    }
+
+    const normalizedRole = auth.profile.role.toLowerCase().replace(/-/g, "_");
+
+    // 1. Role Authorization: Delivery staff cannot confirm physical receipt
+    if (normalizedRole === "delivery_staff") {
+      return {
+        success: false,
+        message: "Delivery staff are not permitted to confirm physical receipt. Only the destination branch owner/administrator may confirm receipt.",
+        error: "FORBIDDEN",
+      };
+    }
+
+    if (normalizedRole !== "super_admin" && normalizedRole !== "branch_admin") {
+      return {
+        success: false,
+        message: "Unauthorized: Only destination branch administrators or Super Admin can confirm physical receipt.",
+        error: "FORBIDDEN",
+      };
     }
 
     if (!data.orderId || !UUID_REGEX.test(data.orderId)) {
@@ -632,25 +890,182 @@ export async function confirmOrderReceiptAction(data: {
 
     const supabase = await createServerSupabaseClient();
 
-    // Resolve dispatch ID if not explicitly passed
-    let dispatchId = data.dispatchId;
+    // 2. Fetch destination order and order items to verify branch isolation and authoritative quantities
+    const { data: orderRecord, error: orderErr } = await supabase
+      .from("orders")
+      .select("id, branch_id, status, order_items(product_id, approved_quantity)")
+      .eq("id", data.orderId)
+      .maybeSingle();
+
+    if (orderErr || !orderRecord) {
+      return {
+        success: false,
+        message: "Order record not found.",
+        error: "NOT_FOUND",
+      };
+    }
+
+    // Build authoritative manifest map for this order
+    const authoritativeItemMap = new Map<string, number>();
+    const rawOrderItems = Array.isArray(orderRecord.order_items) ? orderRecord.order_items : [];
+
+    // Branch isolation: Branch Admins can only confirm their own branch's deliveries
+    if (normalizedRole === "branch_admin") {
+      if (!auth.profile.branch_id || auth.profile.branch_id !== orderRecord.branch_id) {
+        return {
+          success: false,
+          message: "Unauthorized: You may only confirm physical receipt for shipments destined for your authorized branch.",
+          error: "FORBIDDEN",
+        };
+      }
+    }
+
+    // 3. Duplicate Check: Ensure physical receipt hasn't already been confirmed
+    const { data: existingReceipt } = await supabase
+      .from("receipts")
+      .select("id, receipt_number, confirmed_at")
+      .eq("order_id", data.orderId)
+      .maybeSingle();
+
+    if (existingReceipt) {
+      return {
+        success: false,
+        message: `Shipment receipt was already confirmed (Receipt #${existingReceipt.receipt_number}).`,
+        error: "ALREADY_CONFIRMED",
+      };
+    }
+
+    // 4. Exact Dispatch-Stop Identification: Require explicit dispatchId for dispatched orders
+    const dispatchId = data.dispatchId;
     if (!dispatchId) {
-      const { data: stopData } = await supabase
+      // Check if dispatch stop exists
+      const { data: anyStops } = await supabase
         .from("dispatch_orders")
         .select("dispatch_id")
         .eq("order_id", data.orderId)
-        .maybeSingle();
+        .limit(1);
 
-      dispatchId = stopData?.dispatch_id;
+      if (anyStops && anyStops.length > 0) {
+        return {
+          success: false,
+          message: "Dispatch identifier (dispatchId) is required to confirm physical receipt for dispatched orders.",
+          error: "VALIDATION_ERROR",
+        };
+      }
 
-      if (!dispatchId) {
-        const { data: dispatchData } = await supabase
-          .from("dispatches")
-          .select("id")
-          .eq("order_id", data.orderId)
-          .maybeSingle();
+      return {
+        success: false,
+        message: "Cannot confirm physical receipt: No dispatch stop record found for this order. Orders must be scheduled and delivered via factory logistics before receipt can be confirmed.",
+        error: "STAGE_ONE_INCOMPLETE",
+      };
+    }
 
-        dispatchId = dispatchData?.id || data.orderId;
+    if (!UUID_REGEX.test(dispatchId)) {
+      return {
+        success: false,
+        message: "Invalid dispatch identifier format (UUID required).",
+        error: "INVALID_IDENTIFIER",
+      };
+    }
+
+    // Resolve exact stop
+    const { data: stopData, error: stopErr } = await supabase
+      .from("dispatch_orders")
+      .select("id, dispatch_id, order_id, status, delivered_at, delivered_by, created_at")
+      .eq("dispatch_id", dispatchId)
+      .eq("order_id", data.orderId)
+      .maybeSingle();
+
+    if (stopErr || !stopData) {
+      return {
+        success: false,
+        message: `Mismatched or nonexistent dispatch stop: Order ${data.orderId} is not associated with dispatch ${dispatchId}.`,
+        error: "STAGE_ONE_INCOMPLETE",
+      };
+    }
+
+    // Verify Stage 1 completion on exact stop
+    const isStopDelivered =
+      stopData.status === "delivered" ||
+      stopData.status === "partially_delivered" ||
+      stopData.status === "partially-delivered" ||
+      Boolean(stopData.delivered_at);
+
+    if (!isStopDelivered) {
+      return {
+        success: false,
+        message: `Stage 1 incomplete: Delivery staff has not marked this specific stop as delivered (current status: ${stopData.status}).`,
+        error: "STAGE_ONE_INCOMPLETE",
+      };
+    }
+
+    // Authoritative dispatch quantity resolution:
+    // Priority 1: Per-order allocation from dispatch_order_items
+    // Priority 2: Single-stop allocation from dispatch_items
+    // Priority 3: Approved commercial allocation from order_items
+    const { data: doiRows } = await supabase
+      .from("dispatch_order_items")
+      .select("product_id, quantity_loaded")
+      .eq("dispatch_id", dispatchId)
+      .eq("order_id", data.orderId);
+
+    const doiMap = new Map<string, number>();
+    if (doiRows && doiRows.length > 0) {
+      for (const row of doiRows as any[]) {
+        if (row.product_id) {
+          doiMap.set(row.product_id, Number(row.quantity_loaded) || 0);
+        }
+      }
+    }
+
+    const { data: allStopsForDispatch } = await supabase
+      .from("dispatch_orders")
+      .select("id")
+      .eq("dispatch_id", dispatchId);
+
+    const isMultiStop = allStopsForDispatch && allStopsForDispatch.length > 1;
+
+    let singleStopDiMap = new Map<string, number>();
+    if (!isMultiStop) {
+      const { data: diRows } = await supabase
+        .from("dispatch_items")
+        .select("product_id, quantity_loaded")
+        .eq("dispatch_id", dispatchId);
+
+      if (diRows && diRows.length > 0) {
+        for (const row of diRows as any[]) {
+          if (row.product_id) {
+            singleStopDiMap.set(row.product_id, Number(row.quantity_loaded) || 0);
+          }
+        }
+      }
+    }
+
+    for (const oi of rawOrderItems) {
+      if (oi && oi.product_id && (Number(oi.approved_quantity) || 0) > 0) {
+        if (isMultiStop) {
+          if (!doiMap.has(oi.product_id)) {
+            return {
+              success: false,
+              message: `Validation error: Missing per-order dispatch allocation for product ${oi.product_id} on multi-stop dispatch ${dispatchId}. Cannot fall back to approved quantity.`,
+              error: "VALIDATION_ERROR",
+            };
+          }
+          authoritativeItemMap.set(oi.product_id, doiMap.get(oi.product_id)!);
+        } else {
+          // Single-stop: doiMap first, then verified singleStopDiMap
+          if (doiMap.has(oi.product_id)) {
+            authoritativeItemMap.set(oi.product_id, doiMap.get(oi.product_id)!);
+          } else if (singleStopDiMap.has(oi.product_id)) {
+            authoritativeItemMap.set(oi.product_id, singleStopDiMap.get(oi.product_id)!);
+          } else {
+            return {
+              success: false,
+              message: `Validation error: No physical load evidence found for product ${oi.product_id} on order ${data.orderId}. Cannot confirm receipt.`,
+              error: "VALIDATION_ERROR",
+            };
+          }
+        }
       }
     }
 
@@ -668,10 +1083,12 @@ export async function confirmOrderReceiptAction(data: {
       receiptItems = Object.entries(data.receivedMap).map(([pId, received]) => {
         const missing = data.missingMap?.[pId] || 0;
         const damaged = data.damagedMap?.[pId] || 0;
+        const authQty = authoritativeItemMap.get(pId) ?? (received + missing + damaged);
         return {
           productId: pId,
-          quantityExpected: received + missing,
+          quantityExpected: authQty,
           quantityReceived: received,
+          quantityDamaged: damaged,
           discrepancyNote:
             missing > 0 || damaged > 0
               ? `Missing: ${missing}, Damaged: ${damaged}`
@@ -680,7 +1097,106 @@ export async function confirmOrderReceiptAction(data: {
       });
     }
 
-    // 1. Try atomic RPC
+    // 5. Quantity validation: strict finite numbers, authoritative manifest binding, duplicate check, and boundary checks
+    const seenProductIds = new Set<string>();
+
+    for (const item of receiptItems) {
+      const pId = (item as any).productId || (item as any).product_id;
+      if (!pId || typeof pId !== "string" || !UUID_REGEX.test(pId)) {
+        return {
+          success: false,
+          message: `Invalid product identifier format: ${pId}`,
+          error: "VALIDATION_ERROR",
+        };
+      }
+
+      // V-04: Reject duplicate product IDs
+      if (seenProductIds.has(pId)) {
+        return {
+          success: false,
+          message: `Validation error: Duplicate product entry detected for product ${pId}.`,
+          error: "VALIDATION_ERROR",
+        };
+      }
+      seenProductIds.add(pId);
+
+      // V-05: Reject undispatched products
+      if (authoritativeItemMap.size > 0 && !authoritativeItemMap.has(pId)) {
+        return {
+          success: false,
+          message: `Validation error: Product ${pId} was not dispatched as part of order ${data.orderId}.`,
+          error: "VALIDATION_ERROR",
+        };
+      }
+
+      const rawExp = item.quantityExpected;
+      const rawRec = item.quantityReceived;
+      const rawDam = (item as any).quantityDamaged;
+
+      // V-01: Strict finite number validation (reject NaN, Infinity, -Infinity, strings, nulls where invalid)
+      if (typeof rawExp !== "number" || !Number.isFinite(rawExp) ||
+          (rawRec !== undefined && (typeof rawRec !== "number" || !Number.isFinite(rawRec))) ||
+          (rawDam !== undefined && (typeof rawDam !== "number" || !Number.isFinite(rawDam)))) {
+        return {
+          success: false,
+          message: "All quantities must be valid, finite numbers.",
+          error: "VALIDATION_ERROR",
+        };
+      }
+
+      const exp = rawExp;
+      const rec = rawRec ?? exp;
+      const dam = rawDam ?? 0;
+
+      if (exp < 0 || rec < 0 || dam < 0) {
+        return {
+          success: false,
+          message: "Received, expected, and damaged quantities must be non-negative numbers.",
+          error: "VALIDATION_ERROR",
+        };
+      }
+
+      // V-03: Verify expected matches database manifest
+      if (authoritativeItemMap.has(pId)) {
+        const authQty = authoritativeItemMap.get(pId)!;
+        if (exp !== authQty) {
+          return {
+            success: false,
+            message: `Validation error: Expected quantity (${exp}) does not match authoritative dispatched quantity (${authQty}) for product ${pId}.`,
+            error: "VALIDATION_ERROR",
+          };
+        }
+      }
+
+      // V-02: Quantity upper bound validation (even if exp = 0)
+      if (rec > exp) {
+        return {
+          success: false,
+          message: `Received quantity (${rec}) cannot exceed expected quantity (${exp}).`,
+          error: "VALIDATION_ERROR",
+        };
+      }
+      if (rec + dam > exp) {
+        return {
+          success: false,
+          message: `Combined received (${rec}) and damaged (${dam}) quantities cannot exceed expected quantity (${exp}).`,
+          error: "VALIDATION_ERROR",
+        };
+      }
+    }
+
+    // Manifest completeness verification: every product in the authoritative manifest must be explicitly accounted for
+    for (const [manifestPid, authQty] of authoritativeItemMap.entries()) {
+      if (authQty > 0 && !seenProductIds.has(manifestPid)) {
+        return {
+          success: false,
+          message: `Validation error: Incomplete receipt manifest. Dispatched product ${manifestPid} was not accounted for in receipt submission.`,
+          error: "VALIDATION_ERROR",
+        };
+      }
+    }
+
+    // 6. Invoke authoritative transactional RPC
     const { data: rpcData, error: rpcError } = await supabase.rpc("rpc_confirm_receipt", {
       p_dispatch_id: dispatchId,
       p_order_id: data.orderId,
@@ -690,11 +1206,66 @@ export async function confirmOrderReceiptAction(data: {
         product_id: (i as any).productId || (i as any).product_id || null,
         quantity_expected: i.quantityExpected,
         quantity_received: i.quantityReceived ?? i.quantityExpected,
+        quantity_damaged: (i as any).quantityDamaged ?? 0,
         discrepancy_note: i.discrepancyNote || null,
       })),
     });
 
     if (rpcError) {
+      const errMsg = rpcError.message || "";
+      if (errMsg.includes("already confirmed") || rpcError.code === "P0003") {
+        return {
+          success: false,
+          message: "Shipment receipt was already confirmed.",
+          error: "ALREADY_CONFIRMED",
+        };
+      }
+      if (
+        errMsg.includes("has not yet marked shipment as delivered") ||
+        errMsg.includes("No dispatch stop record found") ||
+        errMsg.includes("Mismatched or nonexistent dispatch stop") ||
+        rpcError.code === "P0002"
+      ) {
+        return {
+          success: false,
+          message: rpcError.message || "Stage 1 incomplete: Delivery staff must mark the shipment as delivered before physical receipt can be confirmed.",
+          error: "STAGE_ONE_INCOMPLETE",
+        };
+      }
+      if (
+        errMsg.includes("Validation error") ||
+        errMsg.includes("Dispatch identifier")
+      ) {
+        return {
+          success: false,
+          message: rpcError.message,
+          error: "VALIDATION_ERROR",
+        };
+      }
+      if (
+        errMsg.includes("Branch isolation violation") ||
+        errMsg.includes("Unauthorized")
+      ) {
+        return {
+          success: false,
+          message: rpcError.message,
+          error: "FORBIDDEN",
+        };
+      }
+
+      const isFunctionMissing =
+        rpcError.code === "PGRST202" ||
+        errMsg.includes("function public.rpc_confirm_receipt") ||
+        errMsg.includes("could not find the function");
+
+      if (isFunctionMissing) {
+        return {
+          success: false,
+          message: "Receipt confirmation service is unavailable. Please ensure database migrations are applied.",
+          error: "RPC_UNAVAILABLE",
+        };
+      }
+
       return {
         success: false,
         message: rpcError.message || "Failed to confirm receipt.",
@@ -703,18 +1274,67 @@ export async function confirmOrderReceiptAction(data: {
     }
 
     if (rpcData && (rpcData as any).success) {
+      // Check if all stops for this dispatch now have verified receipts, and auto-complete parent dispatch if eligible
+      try {
+        const { data: stops } = await supabase
+          .from("dispatch_orders")
+          .select("order_id, status")
+          .eq("dispatch_id", dispatchId);
+
+        if (stops && stops.length > 0) {
+          const { data: confirmedReceipts } = await supabase
+            .from("receipts")
+            .select("order_id")
+            .eq("dispatch_id", dispatchId)
+            .not("confirmed_by", "is", null);
+
+          const confirmedSet = new Set((confirmedReceipts || []).map((r: any) => r.order_id));
+          const allDeliveredAndConfirmed = stops.every(
+            (s: any) =>
+              (s.status === "delivered" || s.status === "partially_delivered") &&
+              confirmedSet.has(s.order_id)
+          );
+
+          if (allDeliveredAndConfirmed) {
+            await supabase.rpc("rpc_update_dispatch_trip", {
+              p_dispatch_id: dispatchId,
+              p_status: "completed",
+            });
+          }
+        }
+      } catch (autoCompleteErr) {
+        console.warn("Non-fatal: could not auto-complete dispatch trip after receipt verification:", autoCompleteErr);
+      }
+
+      try {
+        revalidatePath("/admin/branch");
+        revalidatePath("/admin/super-admin");
+        revalidatePath("/admin/delivery");
+      } catch {
+        // Safe to ignore outside request context
+      }
+
       return {
         success: true,
         message: (rpcData as any).already_confirmed
           ? "Shipment receipt was already confirmed."
-          : "Shipment receipt confirmed.",
+          : "Shipment physical receipt confirmed and verified.",
+        data: rpcData,
+      };
+    }
+
+    if (rpcData && (rpcData as any).already_confirmed) {
+      return {
+        success: false,
+        message: (rpcData as any).message || "Shipment receipt was already confirmed.",
+        error: "ALREADY_CONFIRMED",
       };
     }
 
     return {
       success: false,
-      message: "Unexpected response from receipt confirmation service.",
-      error: "UNEXPECTED_RESPONSE",
+      message: (rpcData as any)?.message || "Failed to confirm physical receipt.",
+      error: "RPC_ERROR",
     };
   } catch (err: any) {
     return {
@@ -781,6 +1401,8 @@ export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]>> {
           dispatch_orders (
             dispatch_id,
             status,
+            delivered_at,
+            delivered_by,
             dispatches (
               id,
               status,
@@ -814,8 +1436,69 @@ export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]>> {
       dbOrders = data;
     }
 
-    if (!dbOrders) {
+    if (!dbOrders || dbOrders.length === 0) {
       return { success: true, message: "No orders found.", data: [] };
+    }
+
+    // Batch query receipts and invoices for all fetched orders
+    const orderIds = dbOrders.map((ord: any) => ord.id).filter(Boolean);
+    const receiptsMap = new Map<string, any>();
+    const invoicesMap = new Map<string, any>();
+
+    if (orderIds.length > 0) {
+      try {
+        const [receiptsRes, invoicesRes] = await Promise.all([
+          supabase
+            .from("receipts")
+            .select(`
+              id,
+              order_id,
+              receipt_number,
+              receipt_status,
+              confirmed_by,
+              confirmed_at,
+              notes,
+              profiles:confirmed_by (
+                id,
+                full_name
+              )
+            `)
+            .in("order_id", orderIds),
+          supabase
+            .from("invoices")
+            .select("id, order_id, invoice_number, invoice_date, grand_total, status")
+            .in("order_id", orderIds),
+        ]);
+
+        if (receiptsRes.data) {
+          for (const r of receiptsRes.data) {
+            const profile = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
+            receiptsMap.set(r.order_id, {
+              id: r.id,
+              receiptNumber: r.receipt_number,
+              receiptStatus: r.receipt_status,
+              confirmedBy: r.confirmed_by,
+              confirmedByName: profile?.full_name || "Branch Administrator",
+              confirmedAt: r.confirmed_at,
+              notes: r.notes || undefined,
+            });
+          }
+        }
+
+        if (invoicesRes.data) {
+          for (const inv of invoicesRes.data) {
+            invoicesMap.set(inv.order_id, {
+              id: inv.id,
+              invoiceNumber: inv.invoice_number,
+              invoiceDate: inv.invoice_date,
+              grandTotal: Number(inv.grand_total || 0),
+              status: inv.status,
+            });
+          }
+        }
+      } catch (batchErr) {
+        console.warn("[getOrdersAction] Warning batch-fetching receipts/invoices:", batchErr);
+      }
     }
 
     const mappedOrders: AdminOrder[] = dbOrders.map((ord: any) => {
@@ -856,10 +1539,15 @@ export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]>> {
         return d && !["completed", "cancelled", "failed"].includes(d?.status);
       });
       const assignedDispatchId = activeStop?.dispatch_id || undefined;
+      const deliveredAt = activeStop?.delivered_at || ord.delivered_at || undefined;
+      const deliveredBy = activeStop?.delivered_by || ord.delivered_by || undefined;
       const normalizedDbStatus = (ord.status?.replace(/_/g, "-") || "submitted") as OrderStatus;
       const effectiveStatus: OrderStatus = assignedDispatchId && normalizedDbStatus !== "delivered" && normalizedDbStatus !== "cancelled"
         ? "dispatched"
         : normalizedDbStatus;
+
+      const stopReceipt = receiptsMap.get(ord.id) || null;
+      const stopInvoice = invoicesMap.get(ord.id) || null;
 
       return {
         id: ord.id,
@@ -873,6 +1561,10 @@ export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]>> {
         requestedDeliveryDate: ord.week_start || "Next Scheduled Run",
         status: effectiveStatus,
         assignedDispatchId,
+        deliveredAt,
+        deliveredBy,
+        receipt: stopReceipt,
+        invoice: stopInvoice,
         totalUnitsRequested,
         totalUnitsApproved: items.reduce((sum, it) => sum + it.approvedUnits, 0),
         branchNotes: ord.notes || "",

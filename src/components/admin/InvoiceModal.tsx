@@ -2,7 +2,8 @@
 
 import React from "react";
 import { Invoice, AdminOrder } from "@/types/admin";
-import { Printer, X, FileText, CheckCircle2 } from "lucide-react";
+import { Printer, X, FileText, CheckCircle2, Download } from "lucide-react";
+import { downloadInvoiceDocument } from "@/lib/utils/invoiceDownload";
 
 interface InvoiceModalProps {
   invoice: Invoice | null;
@@ -15,6 +16,10 @@ export function InvoiceModal({ invoice, order, onClose }: InvoiceModalProps) {
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownload = () => {
+    downloadInvoiceDocument(invoice, order?.assignedDispatchId);
   };
 
   const formattedDate = new Date(invoice.invoiceDate).toLocaleDateString("en-IN", {
@@ -44,6 +49,14 @@ export function InvoiceModal({ invoice, order, onClose }: InvoiceModalProps) {
 
           <div className="flex items-center gap-2">
             <button
+              onClick={handleDownload}
+              type="button"
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition-all cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-600" />
+              <span>Download Invoice</span>
+            </button>
+            <button
               onClick={handlePrint}
               type="button"
               className="flex items-center gap-1.5 px-4 py-2 bg-[#D83162] hover:bg-[#B51B47] text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
@@ -54,6 +67,7 @@ export function InvoiceModal({ invoice, order, onClose }: InvoiceModalProps) {
             <button
               onClick={onClose}
               type="button"
+              aria-label="Close invoice modal"
               className="p-2 text-slate-400 hover:text-slate-700 rounded-xl transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />

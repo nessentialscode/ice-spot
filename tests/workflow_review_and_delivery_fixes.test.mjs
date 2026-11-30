@@ -136,15 +136,22 @@ test("3. Source code audit: dispatch-helpers.ts defines and exports getItemCrate
   );
 });
 
-test("4. Source code audit: updateStopStatusAction fails closed on missing RPC and checks updated rows", () => {
+test("4. Source code audit: updateStopStatusAction strictly requires transactional RPC with no direct-table fallback", () => {
   const file = fs.readFileSync(path.join(ROOT, "src/lib/actions/dispatches.ts"), "utf-8");
+  const stopStatusFn = file.slice(file.indexOf("export async function updateStopStatusAction"));
+  const nextFnIdx = stopStatusFn.indexOf("export async function", 30);
+  const stopStatusBody = nextFnIdx > 0 ? stopStatusFn.slice(0, nextFnIdx) : stopStatusFn;
   assert.ok(
-    file.includes("isFunctionMissing") && file.includes("PGRST202"),
-    "updateStopStatusAction must strictly check PGRST202 for missing RPC rather than generic error swallowing"
+    !stopStatusBody.includes("isFunctionMissing") && !stopStatusBody.includes("PGRST202"),
+    "updateStopStatusAction must NOT include PGRST202 or function missing fallback"
   );
   assert.ok(
-    file.includes("STOP_NOT_UPDATED"),
-    "updateStopStatusAction must fail closed if zero rows updated"
+    !stopStatusBody.includes('.from("dispatch_orders").update('),
+    "updateStopStatusAction must NOT fall back to direct dispatch_orders table update"
+  );
+  assert.ok(
+    stopStatusBody.includes("RPC_EXECUTION_FAILED"),
+    "updateStopStatusAction must fail closed if RPC execution does not succeed"
   );
 });
 

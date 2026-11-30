@@ -1,7 +1,7 @@
 "use server";
 
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { validateSuperAdminAction, validateAuthenticatedAction } from "@/lib/supabase/server-auth";
+import { validateSuperAdminAction } from "@/lib/supabase/server-auth";
 
 export interface ActionResult<T = any> {
   success: boolean;

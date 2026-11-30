@@ -2,8 +2,13 @@
 
 import React, { useState, useEffect } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { BranchOrderDetailsSection } from "@/components/admin/BranchOrderDetailsSection";
+import { ReceiveShipmentModal } from "@/components/admin/ReceiveShipmentModal";
+import { InvoiceModal } from "@/components/admin/InvoiceModal";
+import { downloadInvoiceDocument } from "@/lib/utils/invoiceDownload";
+import { getInvoiceForOrderAction } from "@/lib/actions/invoices";
 import { useAdmin } from "@/context/AdminContext";
-import { OrderItem, AdminProduct } from "@/types/admin";
+import { OrderItem, AdminProduct, Invoice, AdminOrder, DispatchBatch } from "@/types/admin";
 import {
   BranchResolutionStatus,
   VerifiedBranchInfo,
@@ -18,11 +23,15 @@ import {
   Send,
   AlertCircle,
   Building2,
-  Info,
   Loader2,
   ClipboardList,
+  ClipboardCheck,
   ArrowRight,
-  Calendar
+  Calendar,
+  PackageCheck,
+  FileText,
+  Download,
+  Eye,
 } from "lucide-react";
 
 interface BranchAdminViewProps {
@@ -56,7 +65,6 @@ export function BranchAdminView({
 }: BranchAdminViewProps) {
   const {
     orders,
-    products: contextProducts,
     dispatches,
     submitOrder,
     receiveShipment,
@@ -109,6 +117,15 @@ export function BranchAdminView({
         (activeBranch?.name && o.branchName?.toLowerCase() === activeBranch.name.toLowerCase());
       return matchesBranch && (o.status === "submitted" || o.status === "under-review");
     }) || initialPendingOrder;
+
+  // Determine if branch has an order returned for correction by Super Admin
+  const activeCorrectionOrder = orders.find((o) => {
+    const matchesBranch =
+      (effectiveBranchId && o.branchId?.toLowerCase() === effectiveBranchId.toLowerCase()) ||
+      (activeBranch?.code && o.branchCode?.toLowerCase() === activeBranch.code.toLowerCase()) ||
+      (activeBranch?.name && o.branchName?.toLowerCase() === activeBranch.name.toLowerCase());
+    return matchesBranch && o.status.replace(/_/g, "-") === "amendment-requested";
+  });
 
   const pendingOrderTotalCrates = activePendingOrder
     ? (activePendingOrder as any).totalCrates ||
@@ -222,6 +239,7 @@ export function BranchAdminView({
         branchId: effectiveBranchId,
         items: actionItems,
         notes: orderNotes.trim() || undefined,
+        requestedDeliveryDate: requestedDate,
       });
 
       if (!result.success) {
@@ -264,10 +282,87 @@ export function BranchAdminView({
     }
   };
 
-  const handleConfirmReceipt = (orderId: string) => {
-    const parlourName = activeBranch ? activeBranch.name : "Ollur parlour";
-    receiveShipment(orderId, {}, {}, {}, "All crates received frozen at -18°C in perfect factory condition");
-    showToast(`Shipment verified and received successfully at ${parlourName}`, "success");
+  // State for Two-Stage Physical Receipt Modal and Commercial Invoice Viewer
+  const [receivingOrder, setReceivingOrder] = useState<{
+    order: AdminOrder;
+    dispatch?: DispatchBatch | null;
+  } | null>(null);
+  const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
+  const [isInvoiceLoading, setIsInvoiceLoading] = useState(false);
+
+  const handleViewInvoice = async (orderId: string, stopInvoice?: any) => {
+    if (!orderId) {
+      showToast("No order linked to this delivery.", "info");
+      return;
+    }
+    setIsInvoiceLoading(true);
+    try {
+      const res = await getInvoiceForOrderAction(orderId);
+      if (res.success && res.data) {
+        setViewingInvoice(res.data);
+      } else if (stopInvoice) {
+        setViewingInvoice({
+          id: stopInvoice.id,
+          invoiceNumber: stopInvoice.invoiceNumber,
+          orderId,
+          orderNumber: orderId.slice(0, 8),
+          branchId: effectiveBranchId || "",
+          branchName: activeBranch?.name || "Ice Spot Branch",
+          invoiceDate: stopInvoice.invoiceDate,
+          subtotal: stopInvoice.grandTotal,
+          taxRate: 0,
+          taxAmount: 0,
+          grandTotal: stopInvoice.grandTotal,
+          status: stopInvoice.status || "issued",
+          items: [],
+        });
+      } else {
+        showToast(res.message || "Invoice not available for this order yet.", "info");
+      }
+    } catch (err: any) {
+      showToast(err.message || "Failed to load invoice.", "error");
+    } finally {
+      setIsInvoiceLoading(false);
+    }
+  };
+
+  const handleDownloadInvoice = async (orderId: string, dispatchNumber?: string, stopInvoice?: any) => {
+    if (!orderId) {
+      showToast("No order linked to this delivery.", "info");
+      return;
+    }
+    setIsInvoiceLoading(true);
+    try {
+      const res = await getInvoiceForOrderAction(orderId);
+      if (res.success && res.data) {
+        downloadInvoiceDocument(res.data, dispatchNumber);
+        showToast(`Downloading invoice ${res.data.invoiceNumber}...`, "success");
+      } else if (stopInvoice) {
+        const fallbackInv: Invoice = {
+          id: stopInvoice.id,
+          invoiceNumber: stopInvoice.invoiceNumber,
+          orderId,
+          orderNumber: orderId.slice(0, 8),
+          branchId: effectiveBranchId || "",
+          branchName: activeBranch?.name || "Ice Spot Branch",
+          invoiceDate: stopInvoice.invoiceDate,
+          subtotal: stopInvoice.grandTotal,
+          taxRate: 0,
+          taxAmount: 0,
+          grandTotal: stopInvoice.grandTotal,
+          status: stopInvoice.status || "issued",
+          items: [],
+        };
+        downloadInvoiceDocument(fallbackInv, dispatchNumber);
+        showToast(`Downloading invoice ${fallbackInv.invoiceNumber}...`, "success");
+      } else {
+        showToast(res.message || "Invoice not available for this order yet.", "info");
+      }
+    } catch (err: any) {
+      showToast(err.message || "Failed to download invoice.", "error");
+    } finally {
+      setIsInvoiceLoading(false);
+    }
   };
 
   const shellSubtitle = activeBranch
@@ -296,6 +391,40 @@ export function BranchAdminView({
           1 Crate = 10 Handcrafted Sticks
         </div>
       </div>
+
+      {/* Correction Required Notice Banner */}
+      {activeCorrectionOrder && (
+        <div className="mb-6 p-4 rounded-2xl bg-amber-50/90 border border-amber-300 flex items-start justify-between gap-4 shadow-xs">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <strong className="text-xs font-black text-amber-950 uppercase tracking-wide">
+                  Action Required: Order #{activeCorrectionOrder.orderNumber} Returned for Correction
+                </strong>
+                <span className="font-mono text-[10px] font-bold bg-amber-200/90 text-amber-900 px-2 py-0.5 rounded-full uppercase">
+                  CORRECTION REQ
+                </span>
+              </div>
+              {activeCorrectionOrder.branchNotes && (
+                <p className="text-xs text-amber-900 font-semibold mt-1">
+                  Instructions: {activeCorrectionOrder.branchNotes}
+                </p>
+              )}
+              <p className="text-xs text-amber-800 font-medium mt-1">
+                Varavoor Factory requires adjustments before approving this order. Review feedback, modify flavour crate quantities, and resubmit in Order Details.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveSection("ORDER DETAILS")}
+            className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-all cursor-pointer flex-shrink-0 shadow-2xs self-center sm:self-start"
+          >
+            Review &amp; Correct
+          </button>
+        </div>
+      )}
 
       {/* Pending Order Notice Banner */}
       {activePendingOrder && (
@@ -468,13 +597,18 @@ export function BranchAdminView({
               type="submit"
               id="btn-submit-branch-order"
               data-testid="submit-branch-order"
-              disabled={isSubmitting || totalCrates === 0 || !isBranchAuthorized || Boolean(activePendingOrder) || products.length === 0}
+              disabled={isSubmitting || totalCrates === 0 || !isBranchAuthorized || Boolean(activePendingOrder) || Boolean(activeCorrectionOrder) || products.length === 0}
               className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-w-[260px]"
             >
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin" />
                   <span>Submitting Order to Varavoor Factory...</span>
+                </>
+              ) : activeCorrectionOrder ? (
+                <>
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Order Requires Correction (See Order Details)</span>
                 </>
               ) : activePendingOrder ? (
                 <>
@@ -534,8 +668,35 @@ export function BranchAdminView({
               if (activeBranch && s.branchId?.toLowerCase().includes(activeBranch.code.toLowerCase())) return true;
               return s.branchId?.includes("ollur") || s.branchId === "branch-13";
             });
-            const isCompleted = stop?.status === "delivered";
-            const stopCrates = stop?.items.reduce((acc, it) => acc + (it.approvedPacks || it.requestedPacks), 0) || 140;
+
+            const linkedOrder = orders.find(
+              (o) => (stop && o.id === stop.orderId) || o.assignedDispatchId === dispatch.id
+            );
+
+            // Stage One: Delivery staff marked stop delivered
+            const isDeliveredByStaff =
+              stop?.status === "delivered" ||
+              stop?.status === "partially-delivered" ||
+              (stop?.status as string) === "partially_delivered" ||
+              Boolean(stop?.deliveredAt) ||
+              linkedOrder?.status === "delivered";
+
+            // Stage Two: Destination branch confirmed physical receipt
+            const isPhysicallyConfirmed = Boolean(stop?.receipt || linkedOrder?.receipt);
+
+            const stopCrates =
+              stop?.items.reduce((acc, it) => acc + (it.approvedPacks || it.requestedPacks), 0) || 140;
+
+            const invoiceNumber =
+              stop?.invoice?.invoiceNumber ||
+              linkedOrder?.invoice?.invoiceNumber ||
+              `INV-2026-${(stop?.orderNumber || "10001").replace(/\D/g, "")}`;
+            const invoiceTotal =
+              stop?.invoice?.grandTotal || linkedOrder?.invoice?.grandTotal || stopCrates * 250;
+            const invoiceStatus =
+              stop?.invoice?.status || linkedOrder?.invoice?.status || "issued";
+            const orderId = stop?.orderId || linkedOrder?.id || "";
+            const orderNum = stop?.orderNumber || linkedOrder?.orderNumber || "ORD-2026-10001";
 
             return (
               <div
@@ -553,17 +714,22 @@ export function BranchAdminView({
                       </p>
                     </div>
 
-                    {/* Status Pill */}
+                    {/* Three-State Delivery Verification Status Pill */}
                     <div>
-                      {isCompleted ? (
+                      {!isDeliveredByStaff ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                          <span>AWAITING DELIVERY</span>
+                        </span>
+                      ) : !isPhysicallyConfirmed ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse"></span>
+                          <span>DELIVERED — AWAITING BRANCH CONFIRMATION</span>
+                        </span>
+                      ) : (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                           <span>RECEIVED &amp; VERIFIED</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
-                          <span>ARRIVED AT PARLOUR</span>
                         </span>
                       )}
                     </div>
@@ -573,23 +739,109 @@ export function BranchAdminView({
                     <span>Allocation: <strong>{stopCrates} Crates</strong></span>
                     <span>Reefer Temp: <strong>-18.4&deg;C Verified</strong></span>
                   </div>
+
+                  {/* Order-Linked Invoice Section */}
+                  <div className="mt-3 p-3 bg-slate-50/80 rounded-xl border border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 text-[#D83162] flex items-center justify-center flex-shrink-0">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-black text-slate-900">
+                            {invoiceNumber}
+                          </span>
+                          <span className="text-[10px] font-bold px-1.5 py-0.2 uppercase bg-slate-200 text-slate-700 rounded">
+                            {invoiceStatus}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 mt-0.5">
+                          Ref: <strong>#{orderNum}</strong> &bull; Total: <strong className="text-slate-800">&#8377;{Number(invoiceTotal).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 self-end sm:self-center">
+                      <button
+                        onClick={() => handleViewInvoice(orderId, stop?.invoice || linkedOrder?.invoice)}
+                        type="button"
+                        disabled={isInvoiceLoading}
+                        className="px-2.5 py-1 text-xs font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-all flex items-center gap-1 cursor-pointer shadow-xs disabled:opacity-50"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-slate-500" />
+                        <span>View Invoice</span>
+                      </button>
+                      <button
+                        onClick={() => handleDownloadInvoice(orderId, dispatch.manifestNumber, stop?.invoice || linkedOrder?.invoice)}
+                        type="button"
+                        disabled={isInvoiceLoading}
+                        className="px-2.5 py-1 text-xs font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-all flex items-center gap-1 cursor-pointer shadow-xs disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#D83162]" />
+                        <span>Download</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Actions */}
                 <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                  {!isCompleted ? (
+                  {!isDeliveredByStaff ? (
+                    <div className="flex flex-col items-end gap-1">
+                      <button
+                        type="button"
+                        disabled
+                        className="px-3.5 py-1.5 text-xs font-bold text-slate-400 bg-slate-100 border border-slate-200 rounded-xl cursor-not-allowed opacity-75"
+                        title="Delivery staff must complete delivery before parlour physical receipt can be confirmed."
+                      >
+                        Confirm Physical Receipt
+                      </button>
+                      <span className="text-[10px] text-slate-400 italic">
+                        Awaiting delivery staff handover
+                      </span>
+                    </div>
+                  ) : !isPhysicallyConfirmed ? (
                     <button
-                      onClick={() => handleConfirmReceipt(stop?.orderId || "ord-sample")}
+                      onClick={() => {
+                        if (linkedOrder) {
+                          setReceivingOrder({ order: linkedOrder, dispatch });
+                        } else if (stop) {
+                          const synthOrder: AdminOrder = {
+                            id: stop.orderId,
+                            orderNumber: stop.orderNumber,
+                            branchId: stop.branchId,
+                            branchName: stop.branchName,
+                            district: stop.district,
+                            submittedAt: dispatch.dispatchDate,
+                            requestedDeliveryDate: dispatch.dispatchDate,
+                            status: "delivered",
+                            assignedDispatchId: dispatch.id,
+                            totalUnitsRequested: stop.items.reduce((sum, it) => sum + it.requestedUnits, 0),
+                            totalUnitsApproved: stop.items.reduce((sum, it) => sum + (it.approvedUnits || it.requestedUnits), 0),
+                            items: stop.items,
+                            timeline: [],
+                          };
+                          setReceivingOrder({ order: synthOrder, dispatch });
+                        }
+                      }}
                       type="button"
-                      className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#0F172A] hover:bg-[#1E293B] rounded-xl shadow-xs transition-all cursor-pointer"
+                      className="px-4 py-2 text-xs font-extrabold text-white bg-slate-900 hover:bg-slate-800 rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
                     >
-                      Confirm Physical Receipt
+                      <PackageCheck className="w-4 h-4 text-emerald-400" />
+                      <span>Confirm Physical Receipt</span>
                     </button>
                   ) : (
-                    <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1">
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>Physical Handover Logged</span>
-                    </span>
+                    <div className="flex flex-col items-end gap-0.5">
+                      <span className="text-xs font-bold text-emerald-700 flex items-center gap-1">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Physical Handover Logged</span>
+                      </span>
+                      {(stop?.receipt || linkedOrder?.receipt) && (
+                        <span className="text-[10px] text-slate-500">
+                          Verified by {(stop?.receipt?.confirmedByName || linkedOrder?.receipt?.confirmedByName || "Branch Admin")}
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -694,7 +946,13 @@ export function BranchAdminView({
 
             {/* Card 2: Weekly Stock Order Status */}
             <div
-              onClick={() => setActiveSection("WEEKLY STOCK ORDER")}
+              onClick={() => {
+                if (activeCorrectionOrder) {
+                  setActiveSection("ORDER DETAILS");
+                } else {
+                  setActiveSection("WEEKLY STOCK ORDER");
+                }
+              }}
               className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:border-amber-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
             >
               <div>
@@ -703,20 +961,30 @@ export function BranchAdminView({
                     Weekly Stock Order
                   </span>
                   <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <ClipboardList className="w-4 h-4" />
+                    {activeCorrectionOrder ? (
+                      <ClipboardCheck className="w-4 h-4 text-amber-600" />
+                    ) : (
+                      <ClipboardList className="w-4 h-4" />
+                    )}
                   </div>
                 </div>
                 <div className="text-xl font-black text-slate-900 tracking-tight">
-                  {activePendingOrder ? activePendingOrder.orderNumber : `${totalCrates} Crates Formulated`}
+                  {activeCorrectionOrder
+                    ? activeCorrectionOrder.orderNumber
+                    : activePendingOrder
+                    ? activePendingOrder.orderNumber
+                    : `${totalCrates} Crates Formulated`}
                 </div>
                 <p className="text-xs text-slate-500 font-medium mt-1">
-                  {activePendingOrder
+                  {activeCorrectionOrder
+                    ? "Correction requested by factory — Click to review"
+                    : activePendingOrder
                     ? `Awaiting Varavoor factory approval (${pendingOrderTotalCrates || "—"} crates)`
                     : "Formulate new replenishment order"}
                 </p>
               </div>
               <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-amber-800">
-                <span>Configure Stock Order</span>
+                <span>{activeCorrectionOrder ? "Review & Correct Order" : "Configure Stock Order"}</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
               </div>
             </div>
@@ -749,8 +1017,12 @@ export function BranchAdminView({
             </div>
           </div>
 
-          {/* Form & Shipments combined on Dashboard */}
+          {/* Form, Order Details & Shipments combined on Dashboard */}
           {renderWeeklyOrderForm()}
+          <BranchOrderDetailsSection
+            branchId={effectiveBranchId}
+            availableProducts={products}
+          />
           {renderIncomingDeliveries()}
         </div>
       )}
@@ -762,11 +1034,38 @@ export function BranchAdminView({
         </div>
       )}
 
-      {/* 3. INCOMING FACTORY DELIVERY SECTION */}
+      {/* 3. ORDER DETAILS SECTION */}
+      {activeSection === "ORDER DETAILS" && (
+        <div className="animate-in fade-in duration-200">
+          <BranchOrderDetailsSection
+            branchId={effectiveBranchId}
+            availableProducts={products}
+          />
+        </div>
+      )}
+
+      {/* 4. INCOMING FACTORY DELIVERY SECTION */}
       {activeSection === "INCOMING FACTORY DELIVERY" && (
         <div className="animate-in fade-in duration-200">
           {renderIncomingDeliveries()}
         </div>
+      )}
+
+      {/* Two-Stage Physical Receiving Modal */}
+      {receivingOrder && (
+        <ReceiveShipmentModal
+          order={receivingOrder.order}
+          dispatch={receivingOrder.dispatch}
+          onClose={() => setReceivingOrder(null)}
+        />
+      )}
+
+      {/* Commercial Invoice Viewer Modal */}
+      {viewingInvoice && (
+        <InvoiceModal
+          invoice={viewingInvoice}
+          onClose={() => setViewingInvoice(null)}
+        />
       )}
     </AdminShell>
   );

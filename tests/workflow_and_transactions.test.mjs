@@ -109,26 +109,32 @@ test("3. Audit log structure conforms to live schema", () => {
   assert.equal("changes" in log, false);
 });
 
-test("4. Dispatch creation writes route stops to dispatch_orders and stop updates target dispatch_orders", () => {
+test("4. Dispatch creation delegates to transactional RPC and stop updates target dispatch_orders", () => {
   const dispatchesSource = fs.readFileSync(path.resolve("src/lib/actions/dispatches.ts"), "utf8");
 
-  // createDispatchAction must insert stops into dispatch_orders, not dispatch_items
+  // createDispatchAction must invoke rpc_create_dispatch as authoritative transactional path
   assert.match(
     dispatchesSource,
-    /from\(\s*["']dispatch_orders["']\s*\)\s*\.insert\(\s*stopsToInsert\s*\)/,
-    "createDispatchAction must insert route stops into dispatch_orders"
+    /rpc\(\s*["']rpc_create_dispatch["']/,
+    "createDispatchAction must invoke rpc_create_dispatch"
   );
+  // createDispatchAction must NOT directly insert stops into dispatch_items
   assert.doesNotMatch(
     dispatchesSource,
-    /from\(\s*["']dispatch_items["']\s*\)\s*\.insert\(\s*stopsToInsert\s*\)/,
+    /from\(\s*["']dispatch_items["']\s*\)\s*\.insert/,
     "createDispatchAction must NOT insert stops into dispatch_items"
   );
 
-  // updateStopStatusAction must update dispatch_orders using dispatch_id and order_id filters
+  // updateStopStatusAction must strictly use rpc_update_delivery_stop and NOT perform direct table update fallback
   assert.match(
     dispatchesSource,
-    /from\(\s*["']dispatch_orders["']\s*\)\s*\.update\(\s*payload\s*\)\s*\.eq\(\s*["']dispatch_id["']\s*,\s*dispatchId\s*\)\s*\.eq\(\s*["']order_id["']\s*,\s*orderId\s*\)/,
-    "updateStopStatusAction must update dispatch_orders filtered by dispatch_id and order_id"
+    /rpc\(\s*["']rpc_update_delivery_stop["']/,
+    "updateStopStatusAction must invoke rpc_update_delivery_stop"
+  );
+  assert.doesNotMatch(
+    dispatchesSource,
+    /from\(\s*["']dispatch_orders["']\s*\)\s*\.update/,
+    "updateStopStatusAction must NOT perform direct table update fallback on dispatch_orders"
   );
 });
 
@@ -334,21 +340,28 @@ test("11. Inventory adjustment validates product and branch UUID format and non-
     "adjustInventoryAction must check that changeAmount is finite"
   );
 });
-test("12. Dispatch creation transaction boundary enforces rollback to prevent orphaned manifests and partial order dispatches", () => {
+test("12. Dispatch creation transaction boundary enforces strict fail-closed RPC without uncoordinated table fallbacks", () => {
   const dispatchSource = fs.readFileSync(path.resolve("src/lib/actions/dispatches.ts"), "utf8");
 
-  // Rollback on stops error
+  // Must invoke authoritative RPC
   assert.match(
     dispatchSource,
-    /from\(\s*["']dispatches["']\s*\)\s*\.delete\(\s*\)\s*\.eq\(\s*["']id["']\s*,\s*dispatch\.id\s*\)/,
-    "createDispatchAction must delete orphaned dispatch manifest on stop insertion failure"
+    /rpc\(\s*["']rpc_create_dispatch["']/,
+    "createDispatchAction must delegate dispatch creation to rpc_create_dispatch"
   );
 
-  // Rollback on order update failure
-  assert.match(
+  // Must NOT fall back to direct dispatches table insert
+  assert.doesNotMatch(
     dispatchSource,
-    /from\(\s*["']dispatch_orders["']\s*\)\s*\.delete\(\s*\)\s*\.eq\(\s*["']dispatch_id["']\s*,\s*dispatch\.id\s*\)/,
-    "createDispatchAction must delete route stops if order status update fails"
+    /from\(\s*["']dispatches["']\s*\)\s*\.insert/,
+    "createDispatchAction must NOT contain direct table fallback insert into dispatches"
+  );
+
+  // Must NOT fall back to direct dispatch_orders table insert
+  assert.doesNotMatch(
+    dispatchSource,
+    /from\(\s*["']dispatch_orders["']\s*\)\s*\.insert/,
+    "createDispatchAction must NOT contain direct table fallback insert into dispatch_orders"
   );
 });
 

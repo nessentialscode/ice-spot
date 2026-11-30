@@ -58,8 +58,18 @@ export async function getInvoiceForOrderAction(
       };
     }
 
-    // Branch isolation check
-    const isSuperAdmin = auth.profile.role === "super_admin";
+    // Role Authorization: Delivery staff are strictly prohibited from viewing/downloading invoices
+    const normalizedRole = auth.profile.role.toLowerCase().replace(/-/g, "_");
+    if (normalizedRole === "delivery_staff") {
+      return {
+        success: false,
+        message: "Unauthorized: Delivery staff are not permitted to view or download invoices.",
+        error: "FORBIDDEN",
+      };
+    }
+
+    // Branch isolation check: Non-super-admins cannot view other branches' invoices
+    const isSuperAdmin = normalizedRole === "super_admin";
     if (!isSuperAdmin && auth.profile.branch_id !== order.branch_id) {
       return {
         success: false,
@@ -69,7 +79,7 @@ export async function getInvoiceForOrderAction(
     }
 
     // 2. Fetch invoice with items and branch details
-    let { data: invoice, error: invErr } = await supabase
+    let { data: invoice } = await supabase
       .from("invoices")
       .select(`
         id,

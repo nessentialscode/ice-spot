@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { AdminOrder, OrderItem, Invoice } from "@/types/admin";
+import { AdminOrder, Invoice } from "@/types/admin";
 import { useAdmin } from "@/context/AdminContext";
 import { StatusBadge } from "./StatusBadge";
 import { PrintablePackingSlip } from "./PrintablePackingSlip";
@@ -11,13 +11,9 @@ import { INITIAL_ADMIN_INVOICES } from "@/lib/data/adminMockData";
 import {
   X,
   CheckCircle2,
-  XCircle,
-  RotateCcw,
   Printer,
   Clock,
   AlertTriangle,
-  Building2,
-  Calendar,
   FileText,
   Boxes,
   Loader2
@@ -264,6 +260,7 @@ export function OrderDetailModal({
               </button>
               <button
                 onClick={onClose}
+                aria-label="Close order details modal"
                 className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />

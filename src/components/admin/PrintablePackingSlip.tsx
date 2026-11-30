@@ -55,6 +55,7 @@ export function PrintablePackingSlip({
             </button>
             <button
               onClick={onClose}
+              aria-label="Close packing slip modal"
               className="p-2 text-slate-400 hover:text-slate-700 rounded-xl"
             >
               <X className="w-4 h-4" />
