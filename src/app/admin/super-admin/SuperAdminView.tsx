@@ -579,7 +579,10 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                               stop.status === "delivered" ||
                               stop.status === "partially-delivered" ||
                               Boolean(stop.deliveredAt);
-                            const isBranchConfirmed = Boolean(stop.receipt);
+                            const linkedOrder = orders.find((order) => order.id === stop.orderId);
+                            const isBranchConfirmed = Boolean(
+                              stop.receipt || (linkedOrder?.assignedDispatchId === dispatch.id && linkedOrder.receipt)
+                            );
 
                             const invoiceNum =
                               stop.invoice?.invoiceNumber ||
@@ -621,7 +624,6 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                                         </span>
                                         <button
                                           onClick={() => {
-                                            const linkedOrder = orders.find((o) => o.id === stop.orderId);
                                             if (linkedOrder) {
                                               setReceivingOrder({ order: linkedOrder, dispatch });
                                             } else {

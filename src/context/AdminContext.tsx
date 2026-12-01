@@ -171,7 +171,8 @@ interface AdminContextType {
     receivedUnitsMap: Record<string, number>,
     missingMap: Record<string, number>,
     damagedMap: Record<string, number>,
-    discrepancyNotes?: string
+    discrepancyNotes?: string,
+    dispatchId?: string
   ) => Promise<{ success: boolean; message: string }>;
   adjustInventory: (
     productId: string,
@@ -1602,7 +1603,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     receivedUnitsMap: Record<string, number>,
     missingMap: Record<string, number>,
     damagedMap: Record<string, number>,
-    discrepancyNotes?: string
+    discrepancyNotes?: string,
+    dispatchId?: string
   ): Promise<{ success: boolean; message: string }> => {
     const targetOrder = orders.find((o) => o.id === orderId);
     if (!targetOrder) {
@@ -1664,7 +1666,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       // 1. Invoke server action with strict authorization & RPC execution
       const serverResult = await confirmOrderReceiptAction({
         orderId,
-        dispatchId: targetOrder.assignedDispatchId,
+        dispatchId: dispatchId ?? targetOrder.assignedDispatchId,
         receiptStatus,
         notes:
           discrepancyNotes ||
@@ -1754,6 +1756,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           ? "Shipment confirmed with discrepancy flagged. Super Admin notified."
           : "Shipment confirmed 100% received in good order!");
 
+      void Promise.all([syncOrdersFromServer(), syncDispatchesFromServer()]);
       showToast(successMsg, hasDiscrepancy ? "info" : "success");
       setInFlightReceipts((prev) => ({ ...prev, [orderId]: false }));
       return { success: true, message: successMsg };

@@ -36,7 +36,7 @@ All agents and autonomous processes must strictly enforce these immutable busine
 
 5. **Two-Stage Delivery Verification:**
    - **Stage 1 (Delivery Recording):** Delivery Staff records delivered units, shortage quantities, and delivery notes at each parlour stop (`rpc_update_delivery_stop`). Stop status transitions to `delivered` or `partially-delivered`.
-   - **Stage 2 (Receipt Confirmation):** Parlour physical receipt confirmation and stock transfer is strictly executed by Super Admin (`rpc_confirm_receipt`). Only Super Admin can confirm physical receipt and authorize ledger inventory adjustments.
+   - **Stage 2 (Receipt Confirmation):** The active Branch Admin assigned to the destination branch or Super Admin confirms physical receipt (`rpc_confirm_receipt`). The transaction reconciles stock after confirming the delivery stop and manifest.
 
 6. **Dispatch Trip Lifecycle & Completion:**
    - A dispatch trip transitions through: `scheduled` $\rightarrow$ `loading` $\rightarrow$ `in_transit` $\rightarrow$ `completed` (or `return_pending` / `cancelled` / `failed`).

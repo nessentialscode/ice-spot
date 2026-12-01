@@ -415,7 +415,7 @@ test("IceSpot — Pending Migrations Validation & Per-Branch Product Assignment 
     assert.equal(Number(histItems.rows[0].approved_quantity), 4);
   });
 
-  await suite.test("4. Full Delivery Staff self-service dispatch -> stop delivery -> Super Admin-only receipt confirmation", async () => {
+  await suite.test("4. Delivery Staff records delivery and only destination Branch Admin or Super Admin can confirm receipt", async () => {
     // Branch A creates and Super Admin approves an order for 10 crates of PROD_1
     await setSessionUser(db, BRANCH_A_ADMIN_ID);
     const createRes = await db.query(
@@ -479,35 +479,32 @@ test("IceSpot — Pending Migrations Validation & Per-Branch Product Assignment 
     assert.equal(Number(stopItem.rows[0].quantity_short), 0);
     assert.equal(ordBeforeReceipt.rows[0].status, "ready_for_dispatch");
 
-    // Delivery Staff CANNOT confirm physical receipt (Stage 2 strictly Super Admin)
-    await assert.rejects(
-      () =>
-        db.query(
-          `SELECT public.rpc_confirm_receipt($1, $2, $3, $4, $5::jsonb);`,
-          [
-            dispatchId,
-            orderId,
-            "intact",
-            "Attempt by driver",
-            JSON.stringify([{ product_id: PROD_1_ID, quantity_expected: 10, quantity_received: 10, quantity_damaged: 0 }]),
-          ]
-        ),
-      /Unauthorized: Only Super Admin/i
+    await db.exec(fs.readFileSync(
+      path.join(rootDir, "supabase/migrations/20261201000003_allow_destination_branch_receipt.sql"),
+      "utf8",
+    ));
+    const receiptArgs = [
+      dispatchId, orderId, "intact", "Verified at Ollur",
+      JSON.stringify([{ product_id: PROD_1_ID, quantity_expected: 10, quantity_received: 10, quantity_damaged: 0 }]),
+    ];
+    const confirmReceipt = () => db.query(
+      "SELECT public.rpc_confirm_receipt($1, $2, $3, $4, $5::jsonb) AS res",
+      receiptArgs,
     );
+    await assert.rejects(confirmReceipt, /destination Branch Admin/i);
 
-    // Super Admin confirms physical receipt -> order transitions to delivered, factory deducted, branch credited
-    await setSessionUser(db, SUPER_ADMIN_ID);
-    const recRes = await db.query(
-      `SELECT public.rpc_confirm_receipt($1, $2, $3, $4, $5::jsonb) AS res;`,
-      [
-        dispatchId,
-        orderId,
-        "intact",
-        "Verified at Ollur",
-        JSON.stringify([{ product_id: PROD_1_ID, quantity_expected: 10, quantity_received: 10, quantity_damaged: 0 }]),
-      ]
-    );
+    await setSessionUser(db, BRANCH_A_ADMIN_ID);
+    await db.exec(`UPDATE public.profiles SET branch_id = '${BRANCH_B_ID}' WHERE id = '${BRANCH_A_ADMIN_ID}';`);
+    await assert.rejects(confirmReceipt, /destination Branch Admin/i);
+    await db.exec(`UPDATE public.profiles SET branch_id = '${BRANCH_A_ID}', is_active = false WHERE id = '${BRANCH_A_ADMIN_ID}';`);
+    await assert.rejects(confirmReceipt, /destination Branch Admin/i);
+    await db.exec(`UPDATE public.profiles SET is_active = true WHERE id = '${BRANCH_A_ADMIN_ID}';`);
+
+    const recRes = await confirmReceipt();
     assert.equal(recRes.rows[0].res.order_status, "delivered");
+    const retry = await confirmReceipt();
+    assert.equal(retry.rows[0].res.already_confirmed, true);
+    assert.equal(retry.rows[0].res.receipt_id, recRes.rows[0].res.receipt_id);
 
     const facInv = await db.query(`SELECT quantity, reserved_quantity FROM public.inventory WHERE product_id = '${PROD_1_ID}' AND branch_id IS NULL;`);
     const brInv = await db.query(`SELECT quantity FROM public.inventory WHERE product_id = '${PROD_1_ID}' AND branch_id = '${BRANCH_A_ID}';`);
