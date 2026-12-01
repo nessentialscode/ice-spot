@@ -68,6 +68,16 @@ export function ReceiveShipmentModal({
 
   const handleSubmitReceipt = async () => {
     if (isSubmitting) return;
+    const unbalancedItem = order.items.find((item) => {
+      const dispatched = item.approvedUnits || item.requestedUnits;
+      return (receivedMap[item.productId] ?? dispatched) +
+        (missingMap[item.productId] ?? 0) +
+        (damagedMap[item.productId] ?? 0) !== dispatched;
+    });
+    if (unbalancedItem) {
+      setReceiptError(`For ${unbalancedItem.productName}, received, missing, and damaged sticks must add up to the dispatched count.`);
+      return;
+    }
     setIsSubmitting(true);
     setReceiptError(null);
     try {
@@ -191,7 +201,7 @@ export function ReceiveShipmentModal({
                 <tr>
                   <th className="px-4 py-2.5">Product</th>
                   <th className="px-3 py-2.5 text-right">Dispatched</th>
-                  <th className="px-3 py-2.5 text-center">Received Units</th>
+                  <th className="px-3 py-2.5 text-center">Received Sticks</th>
                   <th className="px-3 py-2.5 text-center">Missing</th>
                   <th className="px-3 py-2.5 text-center">Damaged</th>
                 </tr>

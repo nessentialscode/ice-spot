@@ -226,16 +226,15 @@ test("IceSpot — Pending Migrations Validation & Per-Branch Product Assignment 
         UNIQUE (dispatch_id, order_id, product_id)
       );
 
-      CREATE SEQUENCE IF NOT EXISTS public.receipts_receipt_number_seq START 100;
       CREATE TABLE public.receipts (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        receipt_number BIGINT NOT NULL DEFAULT nextval('public.receipts_receipt_number_seq') UNIQUE,
+        receipt_number BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
         dispatch_id UUID NOT NULL REFERENCES public.dispatches(id),
         order_id UUID NOT NULL REFERENCES public.orders(id),
         branch_id UUID REFERENCES public.branches(id),
         receipt_status public.receipt_status NOT NULL,
         confirmed_by UUID,
-        confirmed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         notes TEXT
       );
       CREATE UNIQUE INDEX idx_receipts_order_id_unique ON public.receipts(order_id);
@@ -481,6 +480,10 @@ test("IceSpot — Pending Migrations Validation & Per-Branch Product Assignment 
 
     await db.exec(fs.readFileSync(
       path.join(rootDir, "supabase/migrations/20261201000003_allow_destination_branch_receipt.sql"),
+      "utf8",
+    ));
+    await db.exec(fs.readFileSync(
+      path.join(rootDir, "supabase/migrations/20261201000004_use_receipt_identity_defaults.sql"),
       "utf8",
     ));
     const receiptArgs = [

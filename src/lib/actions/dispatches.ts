@@ -1113,12 +1113,8 @@ export async function getDispatchesAction(): Promise<ActionResult<DispatchBatch[
               receipt_number,
               receipt_status,
               confirmed_by,
-              confirmed_at,
-              notes,
-              profiles:confirmed_by (
-                id,
-                full_name
-              )
+              created_at,
+              notes
             `)
             .in("order_id", uniqueOrderIds),
           supabase
@@ -1129,14 +1125,12 @@ export async function getDispatchesAction(): Promise<ActionResult<DispatchBatch[
 
         if (receiptsRes.data) {
           for (const r of receiptsRes.data) {
-            const profile = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
             receiptsMap.set(r.order_id, {
               id: r.id,
               receiptNumber: r.receipt_number,
               receiptStatus: r.receipt_status,
               confirmedBy: r.confirmed_by,
-              confirmedByName: profile?.full_name || "Branch Administrator",
-              confirmedAt: r.confirmed_at,
+              confirmedAt: r.created_at,
               notes: r.notes || undefined,
             });
           }

@@ -49,7 +49,7 @@ import {
   getEligibleOrdersForDispatchAction,
   DeliveredItemInput,
 } from "@/lib/actions/dispatches";
-import { getItemSticks } from "@/lib/actions/dispatch-helpers";
+import { getItemSticks, STICKS_PER_CRATE } from "@/lib/actions/dispatch-helpers";
 import {
   toggleBranchStatusAction,
   setAllBranchesStatusAction,
@@ -1662,6 +1662,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     setInFlightReceipts((prev) => ({ ...prev, [orderId]: true }));
     showToast("Synchronizing shipment receipt with database...", "info");
 
+    const toCrates = (counts: Record<string, number>) => Object.fromEntries(
+      Object.entries(counts).map(([productId, sticks]) => [productId, sticks / STICKS_PER_CRATE])
+    );
+
     try {
       // 1. Invoke server action with strict authorization & RPC execution
       const serverResult = await confirmOrderReceiptAction({
@@ -1673,9 +1677,9 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           (hasDiscrepancy
             ? "Shipment received with discrepancy flagged."
             : "Confirmed 100% full receipt."),
-        receivedMap: receivedUnitsMap,
-        missingMap,
-        damagedMap,
+        receivedMap: toCrates(receivedUnitsMap),
+        missingMap: toCrates(missingMap),
+        damagedMap: toCrates(damagedMap),
       });
 
       if (!serverResult.success) {
