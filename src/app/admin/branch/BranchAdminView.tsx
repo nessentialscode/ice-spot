@@ -896,6 +896,17 @@ export function BranchAdminView({
       userEmail={userEmail}
       activeSection={activeSection}
       onSectionChange={setActiveSection}
+      overview={activeSection === "DASHBOARD" ? {
+        heading: activeBranch?.name || "Branch operations",
+        description: "Order stock from Varavoor, track approval, and confirm incoming deliveries.",
+        action: activeCorrectionOrder ? "Review order correction" : activePendingOrder ? "Track current order" : "Prepare a stock order",
+        destination: activeCorrectionOrder || activePendingOrder ? "ORDER DETAILS" : "WEEKLY STOCK ORDER",
+        metric: {
+          label: "Shipments on record",
+          value: currentBranchDispatches.length,
+          detail: activeCorrectionOrder ? "An order needs your attention" : activePendingOrder ? "Your order is awaiting review" : "View handovers in Incoming Factory Delivery",
+        },
+      } : undefined}
     >
       {/* Super Admin Franchise Branch Switcher (Always accessible) */}
       {userRole === "super_admin" && availableBranches && availableBranches.length > 0 && (
@@ -980,7 +991,8 @@ export function BranchAdminView({
             </div>
 
             {/* Card 2: Weekly Stock Order Status */}
-            <div
+            <button
+              type="button"
               onClick={() => {
                 if (activeCorrectionOrder) {
                   setActiveSection("ORDER DETAILS");
@@ -988,68 +1000,69 @@ export function BranchAdminView({
                   setActiveSection("WEEKLY STOCK ORDER");
                 }
               }}
-              className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:border-amber-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+              className="text-left bg-white rounded-2xl p-5 border border-rose-100 shadow-[0_10px_25px_-22px_#82264a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 hover:border-amber-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
             >
-              <div>
-                <div className="flex items-center justify-between mb-3">
+              <span>
+                <span className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
                     Weekly Stock Order
                   </span>
-                  <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <span className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center group-hover:scale-105 transition-transform">
                     {activeCorrectionOrder ? (
                       <ClipboardCheck className="w-4 h-4 text-amber-600" />
                     ) : (
                       <ClipboardList className="w-4 h-4" />
                     )}
-                  </div>
-                </div>
-                <div className="text-xl font-black text-slate-900 tracking-tight">
+                  </span>
+                </span>
+                <span className="text-xl font-black text-slate-900 tracking-tight block">
                   {activeCorrectionOrder
                     ? activeCorrectionOrder.orderNumber
                     : activePendingOrder
                     ? activePendingOrder.orderNumber
                     : `${totalCrates} Crates Formulated`}
-                </div>
-                <p className="text-xs text-slate-500 font-medium mt-1">
+                </span>
+                <span className="text-xs text-slate-600 font-medium mt-1 block">
                   {activeCorrectionOrder
                     ? "Correction requested by factory — Click to review"
                     : activePendingOrder
                     ? `Awaiting Varavoor factory approval (${pendingOrderTotalCrates || "—"} crates)`
                     : "Formulate new replenishment order"}
-                </p>
-              </div>
-              <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-amber-800">
+                </span>
+              </span>
+              <span className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-amber-800">
                 <span>{activeCorrectionOrder ? "Review & Correct Order" : "Configure Stock Order"}</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-              </div>
-            </div>
+              </span>
+            </button>
 
             {/* Card 3: Incoming Deliveries */}
-            <div
+            <button
+              type="button"
               onClick={() => setActiveSection("INCOMING FACTORY DELIVERY")}
-              className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:border-sky-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+              className="text-left bg-white rounded-2xl p-5 border border-rose-100 shadow-[0_10px_25px_-22px_#82264a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 hover:border-sky-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
             >
-              <div>
-                <div className="flex items-center justify-between mb-3">
+              <span>
+                <span className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
                     Incoming Factory Delivery
                   </span>
-                  <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-100 text-sky-700 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <span className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-100 text-sky-700 flex items-center justify-center group-hover:scale-105 transition-transform">
                     <Truck className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="text-xl font-black text-slate-900 tracking-tight">
+                  </span>
+                </span>
+                <span className="text-xl font-black text-slate-900 tracking-tight block">
                   {currentBranchDispatches.length} Shipments on Record
-                </div>
-                <p className="text-xs text-slate-500 font-medium mt-1">
-                  Reefer cold-chain transportation (-18.4&deg;C verified)
-                </p>
-              </div>
-              <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-sky-800">
+                </span>
+                <span className="text-xs text-slate-600 font-medium mt-1 block">
+                  Track shipments sent from Varavoor
+                </span>
+              </span>
+              <span className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-sky-800">
                 <span>View Shipments &amp; Receiving</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-              </div>
-            </div>
+              </span>
+            </button>
           </div>
 
           {/* Form, Order Details & Shipments combined on Dashboard */}

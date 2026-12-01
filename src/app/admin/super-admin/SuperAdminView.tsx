@@ -178,6 +178,17 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
       userEmail={userEmail}
       activeSection={activeSection}
       onSectionChange={setActiveSection}
+      overview={activeSection === "DASHBOARD" ? {
+        heading: "Factory operations",
+        description: "Review branch replenishment, check factory stock, and coordinate deliveries from Varavoor.",
+        action: "Review branch orders",
+        destination: "BRANCH ORDERS",
+        metric: {
+          label: "Orders awaiting review",
+          value: pendingOrdersCount,
+          detail: `${openBranchesCount} of ${branches.length} outlets open`,
+        },
+      } : undefined}
     >
       {/* 1. DASHBOARD SECTION (Default Section) */}
       {activeSection === "DASHBOARD" && (
@@ -185,117 +196,121 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
           {/* Executive KPI Overview Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Card 1: Branch Network */}
-            <div
+            <button
+              type="button"
               onClick={() => setActiveSection("BRANCH NETWORK")}
-              className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:border-[#BD1F49]/40 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+              className="text-left bg-white rounded-2xl p-5 border border-rose-100 shadow-[0_10px_25px_-22px_#82264a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 hover:border-[#BD1F49]/40 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
             >
-              <div>
-                <div className="flex items-center justify-between mb-3">
+              <span>
+                <span className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
                     Branch Network
                   </span>
-                  <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-100 text-[#BD1F49] flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <span className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-100 text-[#BD1F49] flex items-center justify-center group-hover:scale-105 transition-transform">
                     <Store className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                  </span>
+                </span>
+                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight block">
                   {openBranchesCount} <span className="text-base text-slate-400 font-bold">/ {branches.length}</span>
-                </div>
-                <p className="text-xs text-slate-500 font-medium mt-1">
+                </span>
+                <span className="text-xs text-slate-600 font-medium mt-1 block">
                   Active parlour outlets open in Kerala
-                </p>
-              </div>
-              <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-[#BD1F49]">
+                </span>
+              </span>
+              <span className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-[#BD1F49]">
                 <span>Manage Outlets</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-              </div>
-            </div>
+              </span>
+            </button>
 
             {/* Card 2: Branch Orders */}
-            <div
+            <button
+              type="button"
               onClick={() => setActiveSection("BRANCH ORDERS")}
-              className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:border-amber-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+              className="text-left bg-white rounded-2xl p-5 border border-rose-100 shadow-[0_10px_25px_-22px_#82264a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 hover:border-amber-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
             >
-              <div>
-                <div className="flex items-center justify-between mb-3">
+              <span>
+                <span className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
                     Branch Orders
                   </span>
-                  <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <span className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center group-hover:scale-105 transition-transform">
                     <ClipboardList className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-baseline gap-2">
+                  </span>
+                </span>
+                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-baseline gap-2">
                   <span>{pendingOrdersCount}</span>
                   <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
                     Awaiting
                   </span>
-                </div>
-                <p className="text-xs text-slate-500 font-medium mt-1">
+                </span>
+                <span className="text-xs text-slate-600 font-medium mt-1 block">
                   {approvedOrdersCount} orders approved &amp; in transit
-                </p>
-              </div>
-              <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-amber-800">
+                </span>
+              </span>
+              <span className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-amber-800">
                 <span>Review Replenishment Queue</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-              </div>
-            </div>
+              </span>
+            </button>
 
             {/* Card 3: Factory Inventory */}
-            <div
+            <button
+              type="button"
               onClick={() => setActiveSection("FACTORY INVENTORY")}
-              className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:border-rose-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+              className="text-left bg-white rounded-2xl p-5 border border-rose-100 shadow-[0_10px_25px_-22px_#82264a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 hover:border-rose-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
             >
-              <div>
-                <div className="flex items-center justify-between mb-3">
+              <span>
+                <span className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
                     Factory Inventory
                   </span>
-                  <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-100 text-[#BD1F49] flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <span className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-100 text-[#BD1F49] flex items-center justify-center group-hover:scale-105 transition-transform">
                     <Boxes className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-baseline gap-2">
+                  </span>
+                </span>
+                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-baseline gap-2">
                   <span>{totalStockCrates}</span>
                   <span className="text-xs font-bold text-slate-500">Crates</span>
-                </div>
-                <p className="text-xs text-slate-500 font-medium mt-1">
+                </span>
+                <span className="text-xs text-slate-600 font-medium mt-1 block">
                   {totalStockSticks} sticks in Varavoor cold storage
-                </p>
-              </div>
-              <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-[#BD1F49]">
+                </span>
+              </span>
+              <span className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-[#BD1F49]">
                 <span>{lowStockCount > 0 ? `${lowStockCount} Low SKUs Alert` : "Inspect Flavour Stock"}</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-              </div>
-            </div>
+              </span>
+            </button>
 
             {/* Card 4: Vehicle Status */}
-            <div
+            <button
+              type="button"
               onClick={() => setActiveSection("VEHICLE STATUS")}
-              className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:border-sky-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+              className="text-left bg-white rounded-2xl p-5 border border-rose-100 shadow-[0_10px_25px_-22px_#82264a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 hover:border-sky-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
             >
-              <div>
-                <div className="flex items-center justify-between mb-3">
+              <span>
+                <span className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
                     Vehicle Status
                   </span>
-                  <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-100 text-sky-700 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <span className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-100 text-sky-700 flex items-center justify-center group-hover:scale-105 transition-transform">
                     <Truck className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-baseline gap-2">
+                  </span>
+                </span>
+                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-baseline gap-2">
                   <span>{dispatches.length}</span>
                   <span className="text-xs font-bold text-slate-500">Batches</span>
-                </div>
-                <p className="text-xs text-slate-500 font-medium mt-1">
+                </span>
+                <span className="text-xs text-slate-600 font-medium mt-1 block">
                   {activeDispatchesCount} reefer vans in transit / loading
-                </p>
-              </div>
-              <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-sky-800">
+                </span>
+              </span>
+              <span className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-sky-800">
                 <span>View Reefer Logistics Fleet</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-              </div>
-            </div>
+              </span>
+            </button>
           </div>
 
           {/* Core Operations Desk in Dashboard */}

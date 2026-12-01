@@ -1,6 +1,6 @@
 "use client";
 
-import React, { ReactNode, useEffect, useState } from "react";
+import React, { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
@@ -8,9 +8,9 @@ import { useAdmin } from "@/context/AdminContext";
 import { createClient } from "@/lib/supabase/client";
 import {
   RotateCcw,
-  ExternalLink,
-  LogOut,
-  Menu
+  ArrowUpRight,
+  Menu,
+  LogOut
 } from "lucide-react";
 import { AdminSidebar, NavItem } from "./AdminSidebar";
 import { signOutAction } from "@/lib/actions/auth";
@@ -22,6 +22,13 @@ interface AdminShellProps {
   roleBadgeColor?: "rose" | "amber" | "sky";
   userEmail?: string;
   children: ReactNode;
+  overview?: {
+    heading: string;
+    description: string;
+    action: string;
+    destination: string;
+    metric: { label: string; value: number; detail: string };
+  };
   // Navigation / section props
   activeSection?: string;
   onSectionChange?: (section: string) => void;
@@ -38,6 +45,7 @@ export function AdminShell({
   roleBadgeColor = "rose",
   userEmail,
   children,
+  overview,
   activeSection,
   onSectionChange,
   sections,
@@ -49,6 +57,20 @@ export function AdminShell({
   const { resetDemoData, showToast, syncOrdersFromServer } = useAdmin();
   const [isExiting, setIsExiting] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  const navigationToggle = useRef<HTMLButtonElement>(null);
+
+  const closeMobileNavigation = () => {
+    setIsMobileSidebarOpen(false);
+    navigationToggle.current?.focus();
+  };
+
+  const currentSection = activeSection || currentTab;
+  const sectionName = currentSection?.toLowerCase().replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+
+  useEffect(() => {
+    if (currentSection) window.scrollTo(0, 0);
+  }, [currentSection]);
 
   // Order decisions can come from a different signed-in portal.
   useEffect(() => {
@@ -139,14 +161,14 @@ export function AdminShell({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-800 flex flex-col font-sans antialiased selection:bg-rose-100 selection:text-[#BD1F49] max-w-full overflow-x-hidden">
+    <div className="min-h-screen bg-[#faf6f7] text-slate-800 flex flex-col font-sans antialiased selection:bg-rose-100 selection:text-[#BD1F49] max-w-full overflow-x-hidden">
       {/* Persistent Left Sidebar Component (Desktop 260px fixed + Mobile Drawer) */}
       <AdminSidebar
         currentSection={activeSection || currentTab}
         onSectionChange={onSectionChange || onTabChange}
         sections={sections}
         isMobileOpen={isMobileSidebarOpen}
-        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        onCloseMobile={closeMobileNavigation}
         roleBadgeText={roleBadgeText}
         roleBadgeColor={roleBadgeColor}
         userEmail={userEmail}
@@ -155,13 +177,16 @@ export function AdminShell({
       {/* Main Container Offset by Left Sidebar (260px on desktop) */}
       <div className="lg:pl-[260px] flex-1 flex flex-col min-w-0 w-full">
         {/* Top Header */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3.5 shadow-xs w-full max-w-full">
-          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4 w-full min-w-0">
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-rose-100 px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3.5 shadow-xs w-full max-w-full">
+          <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-2 sm:gap-4 w-full min-w-0">
             {/* Left: Mobile Menu Toggle + Brand Logo + Title + Role Badge */}
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
               <button
                 type="button"
+                ref={navigationToggle}
                 onClick={() => setIsMobileSidebarOpen(true)}
+                aria-expanded={isMobileSidebarOpen}
+                aria-controls={isMobileSidebarOpen ? "mobile-admin-navigation" : undefined}
                 className="lg:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer flex-shrink-0"
                 title="Open navigation menu"
                 aria-label="Open navigation menu"
@@ -183,7 +208,7 @@ export function AdminShell({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                   <span className="text-xs sm:text-base font-black text-slate-900 tracking-tight leading-tight truncate max-w-[130px] sm:max-w-none">
-                    {title}
+                    {sectionName || title}
                   </span>
                   <span
                     className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase tracking-wider whitespace-nowrap ${badgeColorClasses}`}
@@ -191,7 +216,7 @@ export function AdminShell({
                     {activeRoleBadge}
                   </span>
                 </div>
-                <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium truncate mt-0.5 hidden xs:block sm:block">
+                <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium truncate mt-0.5 hidden sm:block">
                   {subtitle}
                 </p>
               </div>
@@ -200,7 +225,7 @@ export function AdminShell({
             {/* Right: User Email Pill + Refresh + Public Website + Exit Portal Action */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
               {/* User Email Chip */}
-              <div className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200">
+              <div className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-xl bg-[#faf3f5] text-slate-700 text-xs font-semibold border border-rose-100">
                 {activeEmail}
               </div>
 
@@ -210,18 +235,10 @@ export function AdminShell({
                 type="button"
                 className="p-1.5 sm:p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 hover:border-slate-300 transition-colors cursor-pointer"
                 title="Refresh operational data"
+                aria-label="Refresh operational data"
               >
                 <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
-
-              {/* Public Website Button */}
-              <Link
-                href="/"
-                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-200 bg-sky-50/50 hover:bg-sky-50 text-sky-800 text-xs font-bold transition-colors"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-sky-600" />
-                <span>Public Website</span>
-              </Link>
 
               {/* Exit Portal Action */}
               <button
@@ -239,12 +256,40 @@ export function AdminShell({
         </header>
 
         {/* Main Workspace Body */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-7 space-y-6 max-w-full overflow-x-hidden">
+        <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-7 space-y-6">
+          {overview && (
+            <section className="relative isolate overflow-hidden rounded-[1.5rem] bg-[#641534] text-white shadow-[0_18px_36px_-28px_#8f254f]">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_right,#bd375c_0%,transparent_60%),linear-gradient(128deg,#50132e,#85244a)]"
+              />
+              <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-44 -z-10 h-[460px] w-[460px] rounded-full border border-white/15 shadow-[0_0_0_32px_#ffffff0d,0_0_0_64px_#ffffff0a]" />
+              <div className="grid gap-6 p-5 sm:p-8 md:grid-cols-[minmax(0,1fr)_minmax(11rem,0.36fr)] md:items-center lg:px-9">
+                <div className="min-w-0">
+                  <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-rose-100">{title}</p>
+                  <h1 className="text-3xl font-black tracking-tight sm:text-4xl">{overview.heading}</h1>
+                  <p className="mt-2 max-w-lg text-sm leading-relaxed text-rose-50">{overview.description}</p>
+                  <button
+                    type="button"
+                    onClick={() => (onSectionChange || onTabChange)?.(overview.destination)}
+                    className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 text-left text-sm font-bold text-[#721b3e] transition-colors hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+                  >
+                    {overview.action} <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="min-w-0 rounded-2xl border border-white/25 bg-white/10 px-4 py-3 sm:px-5 sm:py-4">
+                  <p className="text-xs font-semibold text-rose-50">{overview.metric.label}</p>
+                  <p className="mt-1 text-3xl font-black tabular-nums tracking-tight">{overview.metric.value}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-rose-50">{overview.metric.detail}</p>
+                </div>
+              </div>
+            </section>
+          )}
           {children}
         </main>
 
         {/* Enterprise Footer */}
-        <footer className="border-t border-slate-200/80 bg-white/70 py-4 px-6 text-center text-xs text-slate-400 font-medium">
+        <footer className="border-t border-rose-100 bg-white/80 py-4 px-6 text-center text-xs text-slate-600 font-medium">
           &copy; 2026 Youback Icespot Factory &bull; Varavoor, Thrissur, Kerala
         </footer>
       </div>

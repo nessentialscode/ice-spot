@@ -1281,6 +1281,17 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
       userEmail={userEmail}
       activeSection={activeSection}
       onSectionChange={setActiveSection}
+      overview={activeSection === "VEHICLE DISPATCH & TRIP SETUP" ? {
+        heading: "Delivery operations",
+        description: "Plan dispatch trips and record each parlour handover.",
+        action: activeDispatch ? "View route stops" : "View incoming orders",
+        destination: activeDispatch ? "BRANCHES & ROUTE STOP" : "INCOMING BRANCH ORDERS",
+        metric: {
+          label: "Branches ready for scheduling",
+          value: eligibleBranches.length,
+          detail: activeDispatch?.manifestNumber ? `Selected trip: ${activeDispatch.manifestNumber}` : "Based on approved orders awaiting dispatch",
+        },
+      } : undefined}
     >
       <div className="space-y-5 sm:space-y-6 w-full max-w-full">
         {/* Live GPS Telemetry Status Widget (Active during in-transit trips) */}
