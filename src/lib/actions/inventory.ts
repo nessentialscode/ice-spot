@@ -1,7 +1,12 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { validateSuperAdminAction } from "@/lib/supabase/server-auth";
+import {
+  validateAuthenticatedAction,
+  validateSuperAdminAction,
+} from "@/lib/supabase/server-auth";
+import { AdminProduct } from "@/types/admin";
 
 export interface ActionResult<T = any> {
   success: boolean;
@@ -94,6 +99,12 @@ export async function adjustInventoryAction(
     }
 
     if (rpcData && (rpcData as any).success) {
+      try {
+        revalidatePath("/admin/super-admin");
+        revalidatePath("/admin/delivery");
+      } catch {
+        // Ignore outside request context
+      }
       return {
         success: true,
         message: `Inventory adjusted by ${changeAmount > 0 ? "+" : ""}${changeAmount}.`,
@@ -211,8 +222,369 @@ export async function toggleProductActiveAction(
       return { success: false, message: error.message, error: error.code };
     }
 
+    try {
+      revalidatePath("/admin/super-admin");
+      revalidatePath("/admin/branch");
+      revalidatePath("/flavours");
+    } catch {
+      // Ignore outside request context
+    }
+
     return { success: true, message: `Product ${isActive ? "activated" : "deactivated"}.` };
   } catch (err: any) {
     return { success: false, message: err.message, error: "SERVER_ERROR" };
+  }
+}
+
+/**
+ * Public read-only query returning currently active products for the public /flavours showcase.
+ */
+export async function getActivePublicProductsAction(): Promise<
+  ActionResult<{ id: string; name: string; sku: string }[]>
+> {
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("products")
+      .select("id, name, sku")
+      .eq("is_active", true)
+      .order("display_order", { ascending: true });
+
+    if (error || !data) {
+      return {
+        success: false,
+        message: error?.message || "Failed to load active products.",
+      };
+    }
+
+    return {
+      success: true,
+      message: "Active products loaded.",
+      data: data.map((p) => ({ id: p.id, name: p.name, sku: p.sku })),
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err?.message || "Failed to load active products.",
+    };
+  }
+}
+
+/**
+ * Fetches authoritative products and central factory inventory (branch_id IS NULL) from Supabase.
+ * Accessible to all authenticated admin and delivery staff roles (enforced by RLS).
+ */
+export async function getProductsWithInventoryAction(): Promise<ActionResult<AdminProduct[]>> {
+  try {
+    const auth = await validateAuthenticatedAction();
+    if (!auth.isAuthorized || !auth.profile) {
+      return {
+        success: false,
+        message: "Authentication required to view products and inventory.",
+        error: "UNAUTHENTICATED",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const [productsRes, inventoryRes] = await Promise.all([
+      supabase
+        .from("products")
+        .select("id, sku, name, description, unit, selling_price, display_order, is_active")
+        .order("display_order", { ascending: true }),
+      supabase
+        .from("inventory")
+        .select("product_id, quantity, reserved_quantity")
+        .is("branch_id", null),
+    ]);
+
+    if (productsRes.error) {
+      return {
+        success: false,
+        message: productsRes.error.message || "Failed to fetch products.",
+        error: productsRes.error.code || "DB_ERROR",
+      };
+    }
+
+    const invMap = new Map<string, { quantity: number; reserved: number }>();
+    if (inventoryRes.data) {
+      for (const row of inventoryRes.data) {
+        invMap.set(row.product_id, {
+          quantity: Number(row.quantity) || 0,
+          reserved: Number(row.reserved_quantity) || 0,
+        });
+      }
+    }
+
+    const mapped: AdminProduct[] = (productsRes.data || []).map((p) => {
+      const inv = invMap.get(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        category: p.description || "Fruit Ice Stick",
+        packType: "Box of 10 Sticks (1 Crate)",
+        unitsPerPack: 10,
+        imageUrl: "/assets/sticks/stick_strawberry.png",
+        color: "#D83162",
+        isAvailable: p.is_active,
+        isActive: p.is_active,
+        currentStock: (inv?.quantity ?? 0) * 10,
+        reservedStock: (inv?.reserved ?? 0) * 10,
+        minStockAlert: 100,
+      };
+    });
+
+    return {
+      success: true,
+      message: "Products and factory inventory retrieved.",
+      data: mapped,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err.message || "Failed to load products and inventory.",
+      error: "SERVER_ERROR",
+    };
+  }
+}
+
+export interface BranchProductAssignment {
+  branchId: string;
+  productId: string;
+  isAssigned: boolean;
+}
+
+/**
+ * Fetches per-branch product assignments from public.branch_products.
+ * Branch Admins are isolated to their own branch; Super Admin can inspect any branch.
+ */
+export async function getBranchProductAssignmentsAction(
+  branchId?: string
+): Promise<ActionResult<BranchProductAssignment[]>> {
+  try {
+    const auth = await validateAuthenticatedAction();
+    if (!auth.isAuthorized || !auth.profile) {
+      return {
+        success: false,
+        message: "Authentication required to view branch product assignments.",
+        error: "UNAUTHENTICATED",
+      };
+    }
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const normalizedRole = auth.profile.role?.toLowerCase().replace(/-/g, "_");
+    const isSuperAdmin = normalizedRole === "super_admin";
+
+    if (!isSuperAdmin && !auth.profile.branch_id) {
+      return {
+        success: false,
+        message: "Branch profile is not linked to an authorized branch.",
+        error: "FORBIDDEN",
+      };
+    }
+
+    const targetBranchId = isSuperAdmin ? branchId : auth.profile.branch_id;
+    if (targetBranchId && !UUID_REGEX.test(targetBranchId)) {
+      return {
+        success: false,
+        message: "Invalid branch identifier format (UUID required).",
+        error: "INVALID_UUID",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    let query = supabase
+      .from("branch_products")
+      .select("branch_id, product_id, is_assigned");
+
+    if (targetBranchId) {
+      query = query.eq("branch_id", targetBranchId);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      return {
+        success: false,
+        message: error.message || "Failed to load branch product assignments.",
+        error: error.code || "DB_ERROR",
+      };
+    }
+
+    return {
+      success: true,
+      message: "Branch product assignments retrieved.",
+      data: (data || []).map((row) => ({
+        branchId: row.branch_id,
+        productId: row.product_id,
+        isAssigned: row.is_assigned,
+      })),
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err.message || "Failed to load branch product assignments.",
+      error: "SERVER_ERROR",
+    };
+  }
+}
+
+/**
+ * Assigns or unassigns a single product for a branch.
+ * Strictly requires Super Admin authorization.
+ * Does not mutate historical orders or global product active status.
+ */
+export async function setBranchProductAssignmentAction(
+  branchId: string,
+  productId: string,
+  isAssigned: boolean
+): Promise<ActionResult<BranchProductAssignment>> {
+  try {
+    const auth = await validateSuperAdminAction();
+    if (!auth.isAuthorized || !auth.user) {
+      return {
+        success: false,
+        message: auth.message || "Unauthorized: Super Admin privileges required.",
+        error: auth.error || "FORBIDDEN",
+      };
+    }
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!branchId || !UUID_REGEX.test(branchId) || !productId || !UUID_REGEX.test(productId)) {
+      return {
+        success: false,
+        message: "Invalid branch or product identifier format (UUID required).",
+        error: "INVALID_UUID",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("branch_products")
+      .upsert(
+        {
+          branch_id: branchId,
+          product_id: productId,
+          is_assigned: isAssigned,
+          assigned_by: auth.user.id,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "branch_id,product_id" }
+      )
+      .select("branch_id, product_id, is_assigned")
+      .single();
+
+    if (error || !data) {
+      return {
+        success: false,
+        message: error?.message || "Failed to update branch product assignment.",
+        error: error?.code || "DB_ERROR",
+      };
+    }
+
+    await supabase.from("audit_logs").insert({
+      actor_id: auth.user.id,
+      action: "BRANCH_PRODUCT_ASSIGNMENT_UPDATED",
+      entity_type: "branch_product",
+      entity_id: `${branchId}:${productId}`,
+      details: { branchId, productId, isAssigned },
+    });
+
+    return {
+      success: true,
+      message: `Product ${isAssigned ? "assigned to" : "unassigned from"} branch.`,
+      data: {
+        branchId: data.branch_id,
+        productId: data.product_id,
+        isAssigned: data.is_assigned,
+      },
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err.message || "Failed to update branch product assignment.",
+      error: "SERVER_ERROR",
+    };
+  }
+}
+
+/**
+ * Bulk-updates product assignments for a single branch.
+ * Strictly requires Super Admin authorization.
+ */
+export async function bulkSetBranchProductsAction(
+  branchId: string,
+  productIds: string[],
+  isAssigned: boolean
+): Promise<ActionResult<{ updatedCount: number }>> {
+  try {
+    const auth = await validateSuperAdminAction();
+    if (!auth.isAuthorized || !auth.user) {
+      return {
+        success: false,
+        message: auth.message || "Unauthorized: Super Admin privileges required.",
+        error: auth.error || "FORBIDDEN",
+      };
+    }
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!branchId || !UUID_REGEX.test(branchId)) {
+      return {
+        success: false,
+        message: "Invalid branch identifier format (UUID required).",
+        error: "INVALID_UUID",
+      };
+    }
+
+    const validProductIds = Array.from(new Set(productIds)).filter((id) => UUID_REGEX.test(id));
+    if (validProductIds.length === 0) {
+      return {
+        success: false,
+        message: "At least one valid product UUID is required.",
+        error: "VALIDATION_ERROR",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const now = new Date().toISOString();
+    const rows = validProductIds.map((pid) => ({
+      branch_id: branchId,
+      product_id: pid,
+      is_assigned: isAssigned,
+      assigned_by: auth.user!.id,
+      updated_at: now,
+    }));
+
+    const { data, error } = await supabase
+      .from("branch_products")
+      .upsert(rows, { onConflict: "branch_id,product_id" })
+      .select("product_id");
+
+    if (error) {
+      return {
+        success: false,
+        message: error.message || "Failed to update branch product assignments.",
+        error: error.code || "DB_ERROR",
+      };
+    }
+
+    await supabase.from("audit_logs").insert({
+      actor_id: auth.user.id,
+      action: "BRANCH_PRODUCTS_BULK_UPDATED",
+      entity_type: "branch",
+      entity_id: branchId,
+      details: { branchId, productCount: validProductIds.length, isAssigned },
+    });
+
+    return {
+      success: true,
+      message: `${data?.length || validProductIds.length} product assignment(s) updated.`,
+      data: { updatedCount: data?.length || validProductIds.length },
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err.message || "Failed to bulk update branch product assignments.",
+      error: "SERVER_ERROR",
+    };
   }
 }

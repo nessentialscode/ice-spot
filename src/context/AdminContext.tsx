@@ -33,12 +33,18 @@ import {
   rejectOrderAction,
   returnOrderForCorrectionAction,
   resubmitCorrectedOrderAction,
+  requestOrderAmendmentAction,
   ResubmitOrderInput,
   updateOrderStatusAction,
   confirmOrderReceiptAction,
   getOrdersAction,
 } from "@/lib/actions/orders";
-import { adjustInventoryAction, createProductAction } from "@/lib/actions/inventory";
+import {
+  adjustInventoryAction,
+  createProductAction,
+  getProductsWithInventoryAction,
+  toggleProductActiveAction,
+} from "@/lib/actions/inventory";
 import {
   createDispatchAction,
   updateStopStatusAction,
@@ -47,7 +53,11 @@ import {
   DeliveredItemInput,
 } from "@/lib/actions/dispatches";
 import { getItemSticks } from "@/lib/actions/dispatch-helpers";
-import { toggleBranchStatusAction, setAllBranchesStatusAction } from "@/lib/actions/branches";
+import {
+  toggleBranchStatusAction,
+  setAllBranchesStatusAction,
+  getAllBranchStatusesAction,
+} from "@/lib/actions/branches";
 
 interface ToastNotification {
   id: number;
@@ -231,6 +241,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       setIsHydrated(true);
       syncOrdersFromServer();
       syncDispatchesFromServer();
+      syncProductsFromServer();
+      syncBranchesFromServer();
     }
   }, []);
 
@@ -384,6 +396,39 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // 1. Submit Weekly Order
+  const syncProductsFromServer = useCallback(async () => {
+    try {
+      const res = await getProductsWithInventoryAction();
+      if (res.success && res.data && res.data.length > 0) {
+        setProducts(res.data);
+      }
+    } catch (err) {
+      console.warn("[AdminContext] Failed to sync products from server:", err);
+    }
+  }, []);
+
+  const syncBranchesFromServer = useCallback(async () => {
+    try {
+      const res = await getAllBranchStatusesAction();
+      if (res.success && res.data) {
+        const statusMap = res.data;
+        setBranches((prev) =>
+          prev.map((b) => {
+            const nameKey = b.name.toLowerCase().trim();
+            const codeKey = (b as any).code;
+            const resolved =
+              statusMap[b.id] ??
+              (codeKey ? statusMap[codeKey] : undefined) ??
+              statusMap[nameKey];
+            return resolved !== undefined ? { ...b, isOpen: resolved } : b;
+          })
+        );
+      }
+    } catch (err) {
+      console.warn("[AdminContext] Failed to sync branches from server:", err);
+    }
+  }, []);
+
   const submitOrder = (data: {
     branchId: string;
     branchName?: string;
@@ -623,17 +668,34 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   };
 
   // 4. Request Amendment (Post-Approval)
-  const requestAmendment = (orderId: string, amendmentNotes: string) => {
+  // 4. Request Amendment (Super Admin / Branch Admin)
+  const requestAmendment = async (orderId: string, amendmentNotes: string) => {
+    const previousOrders = [...orders];
+    const now = new Date();
+    const timestamp = now.toLocaleDateString("en-IN", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (UUID_REGEX.test(orderId)) {
+      try {
+        const res = await requestOrderAmendmentAction(orderId, amendmentNotes);
+        if (!res.success) {
+          showToast(res.message || "Failed to request order amendment.", "error");
+          return;
+        }
+      } catch (err: any) {
+        showToast(err?.message || "Failed to request order amendment.", "error");
+        return;
+      }
+    }
+
     const updated = orders.map((ord) => {
       if (ord.id !== orderId) return ord;
-      const now = new Date();
-      const timestamp = now.toLocaleDateString("en-IN", {
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit"
-      });
       return {
         ...ord,
         status: "amendment-requested" as OrderStatus,
@@ -644,8 +706,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
             id: `tl-${orderId}-${Date.now()}`,
             timestamp,
             status: "amendment-requested" as OrderStatus,
-            actorName: "Branch Admin",
-            actorRole: "branch-admin",
+            actorName: "Factory Admin",
+            actorRole: "super-admin",
             note: `Amendment Requested: ${amendmentNotes}`
           }
         ]
@@ -653,7 +715,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     });
     setOrders(updated);
     persistState({ orders: updated });
-    showToast("Amendment request sent to Varavoor Factory dispatch desk.", "success");
+    if (UUID_REGEX.test(orderId)) {
+      syncOrdersFromServer().catch(() => {});
+    }
+    showToast("Amendment request saved and sent.", "success");
   };
 
   // 5. Approve Order (Super Admin)
@@ -1711,7 +1776,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (UUID_REGEX.test(productId)) {
       try {
-        const res = await adjustInventoryAction(productId, changeAmount, reason);
+        const crateDelta = changeAmount / 10;
+        const res = await adjustInventoryAction(productId, crateDelta, reason);
         if (!res.success) {
           setProducts(previousProducts);
           setInventoryLogs(previousLogs);
@@ -1719,6 +1785,15 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           showToast(`Inventory adjustment failed: ${res.message}`, "error");
           return { success: false, message: res.message };
         }
+        if (res.data && typeof res.data.newStock === "number") {
+          const authoritativeSticks = res.data.newStock * 10;
+          setProducts((prev) =>
+            prev.map((prod) =>
+              prod.id === productId ? { ...prod, currentStock: authoritativeSticks } : prod
+            )
+          );
+        }
+        syncProductsFromServer().catch(() => {});
       } catch (err: any) {
         setProducts(previousProducts);
         setInventoryLogs(previousLogs);
@@ -1734,21 +1809,45 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   };
 
   // 14. Toggle Product Active
-  const toggleProductActive = (productId: string) => {
+  const toggleProductActive = async (productId: string) => {
+    const previousProducts = [...products];
+    let targetNextActive = true;
     const updated = products.map((prod) => {
       if (prod.id !== productId) return prod;
-      const nextActive = !prod.isActive;
-      showToast(
-        `${prod.name} marked as ${nextActive ? "Active" : "Inactive"}.`,
-        "info"
-      );
+      targetNextActive = !prod.isActive;
       return {
         ...prod,
-        isActive: nextActive
+        isActive: targetNextActive
       };
     });
     setProducts(updated);
     persistState({ products: updated });
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (UUID_REGEX.test(productId)) {
+      try {
+        const res = await toggleProductActiveAction(productId, targetNextActive);
+        if (!res.success) {
+          setProducts(previousProducts);
+          persistState({ products: previousProducts });
+          showToast(res.message || "Failed to update product status.", "error");
+          return;
+        }
+      } catch (err: any) {
+        setProducts(previousProducts);
+        persistState({ products: previousProducts });
+        showToast(err?.message || "Failed to update product status.", "error");
+        return;
+      }
+    }
+
+    const toggled = updated.find((p) => p.id === productId);
+    if (toggled) {
+      showToast(
+        `${toggled.name} marked as ${toggled.isActive ? "Active" : "Inactive"}.`,
+        "info"
+      );
+    }
   };
 
   // 15. Save Product
@@ -1828,29 +1927,27 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       window.dispatchEvent(new CustomEvent("icespot_branch_status_update", { detail: updated }));
     }
 
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (UUID_REGEX.test(branchId)) {
-      try {
-        const res = await toggleBranchStatusAction(branchId, nextOpen);
-        if (!res.success) {
-          setBranches(previousBranches);
-          persistState({ branches: previousBranches });
-          if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("icespot_branch_status_update", { detail: previousBranches }));
-          }
-          showToast(`Failed to update branch status: ${res.message}`, "error");
-          return { success: false, message: res.message };
-        }
-      } catch (err: any) {
+    try {
+      const res = await toggleBranchStatusAction(branchId, nextOpen);
+      if (!res.success) {
         setBranches(previousBranches);
         persistState({ branches: previousBranches });
         if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("icespot_branch_status_update", { detail: previousBranches }));
         }
-        const errorMsg = err.message || "Failed to update branch status on server.";
-        showToast(errorMsg, "error");
-        return { success: false, message: errorMsg };
+        showToast(`Failed to update branch status: ${res.message}`, "error");
+        return { success: false, message: res.message };
       }
+      syncBranchesFromServer().catch(() => {});
+    } catch (err: any) {
+      setBranches(previousBranches);
+      persistState({ branches: previousBranches });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("icespot_branch_status_update", { detail: previousBranches }));
+      }
+      const errorMsg = err?.message || "Failed to update branch status on server.";
+      showToast(errorMsg, "error");
+      return { success: false, message: errorMsg };
     }
 
     showToast(

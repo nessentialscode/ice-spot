@@ -32,7 +32,25 @@ export default async function BranchAdminPage({ searchParams }: BranchAdminPageP
     }
 
     if (dbProducts && dbProducts.length > 0) {
-      products = dbProducts.map((p) => ({
+      let filteredDbProducts = dbProducts;
+
+      // Enforce per-branch product assignment when branch_products table is present
+      if (resolution.branch?.id) {
+        const { data: assignedRows, error: assignErr } = await supabase
+          .from("branch_products")
+          .select("product_id")
+          .eq("branch_id", resolution.branch.id)
+          .eq("is_assigned", true);
+
+        if (!assignErr && assignedRows) {
+          const assignedSet = new Set(assignedRows.map((r: any) => r.product_id));
+          filteredDbProducts = dbProducts.filter((p) => assignedSet.has(p.id));
+        } else if (assignErr && assignErr.code !== "42P01") {
+          console.warn("[BranchAdminPage] Error fetching branch_products:", assignErr.message);
+        }
+      }
+
+      products = filteredDbProducts.map((p) => ({
         id: p.id,
         name: p.name,
         sku: p.sku,

@@ -73,6 +73,49 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 /**
  * Creates a new order using the transactional RPC or safe transactional writes.
  */
+async function validateBranchOrderingEligibility(
+  supabase: any,
+  branchId: string,
+  productIds: string[]
+): Promise<{ ok: true } | { ok: false; message: string; error: string }> {
+  try {
+    const branchRes = await supabase
+      .from("branches")
+      .select("id, is_active")
+      .eq("id", branchId)
+      .maybeSingle();
+
+    if (branchRes && !branchRes.error && branchRes.data && branchRes.data.is_active === false) {
+      return {
+        ok: false,
+        message: "Target branch is currently closed/inactive. Order submissions are disabled.",
+        error: "BRANCH_INACTIVE",
+      };
+    }
+
+    const assignRes = await supabase
+      .from("branch_products")
+      .select("product_id")
+      .eq("branch_id", branchId)
+      .eq("is_assigned", true);
+
+    if (assignRes && !assignRes.error && Array.isArray(assignRes.data)) {
+      const assignedSet = new Set(assignRes.data.map((r: any) => r.product_id));
+      const unassigned = productIds.filter((pid) => !assignedSet.has(pid));
+      if (unassigned.length > 0) {
+        return {
+          ok: false,
+          message: `One or more selected products are not assigned to this branch (${unassigned[0]}).`,
+          error: "PRODUCT_NOT_ASSIGNED",
+        };
+      }
+    }
+  } catch {
+    // Allow authoritative DB RPCs (rpc_create_order / rpc_resubmit_order) to enforce when mocked
+  }
+  return { ok: true };
+}
+
 export async function createOrderAction(
   input: CreateOrderInput
 ): Promise<ActionResult<{ orderId: string; orderNumber: number | string }>> {
@@ -150,6 +193,19 @@ export async function createOrderAction(
           orderId: existingPendingOrder.id,
           orderNumber: existingPendingOrder.order_number,
         },
+      };
+    }
+
+    const eligibility = await validateBranchOrderingEligibility(
+      supabase,
+      targetBranchId,
+      input.items.map((it) => it.productId)
+    );
+    if (!eligibility.ok) {
+      return {
+        success: false,
+        message: eligibility.message,
+        error: eligibility.error,
       };
     }
 
@@ -672,6 +728,19 @@ export async function resubmitCorrectedOrderAction(
         success: false,
         message: `Order cannot be resubmitted from status '${order.status}'. Only orders awaiting correction or draft can be resubmitted.`,
         error: "INVALID_STATUS",
+      };
+    }
+
+    const eligibility = await validateBranchOrderingEligibility(
+      supabase,
+      order.branch_id,
+      input.items.map((it) => it.productId)
+    );
+    if (!eligibility.ok) {
+      return {
+        success: false,
+        message: eligibility.message,
+        error: eligibility.error,
       };
     }
 

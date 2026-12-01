@@ -1,15 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { OrderReviewQueue } from "@/components/admin/OrderReviewQueue";
 import { BranchOperationsSection } from "@/components/admin/BranchOperationsSection";
+import { BranchProductAssignmentModal } from "@/components/admin/BranchProductAssignmentModal";
 import { AddFlavourModal } from "@/components/admin/AddFlavourModal";
 import { PrintablePackingSlip } from "@/components/admin/PrintablePackingSlip";
 import { OrderDetailModal } from "@/components/admin/OrderDetailModal";
 import { InvoiceModal } from "@/components/admin/InvoiceModal";
 import { downloadInvoiceDocument } from "@/lib/utils/invoiceDownload";
 import { getInvoiceForOrderAction } from "@/lib/actions/invoices";
+import { getAuthoritativeBranchesAction, AuthoritativeBranchRecord } from "@/lib/actions/branches";
 import { useAdmin } from "@/context/AdminContext";
 import { AdminOrder, DispatchBatch, Invoice } from "@/types/admin";
 import { LiveGpsFleetMap } from "@/components/admin/LiveGpsFleetMap";
@@ -50,6 +52,7 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
     toggleBranchOpenStatus,
     setAllBranchesOpenStatus,
     addProduct,
+    toggleProductActive,
     adjustInventory,
     showToast
   } = useAdmin();
@@ -63,6 +66,36 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
   const [receivingOrder, setReceivingOrder] = useState<{ order: AdminOrder; dispatch?: DispatchBatch } | null>(null);
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
   const [isInvoiceLoading, setIsInvoiceLoading] = useState(false);
+  const [authoritativeBranches, setAuthoritativeBranches] = useState<AuthoritativeBranchRecord[]>([]);
+  const [assigningBranch, setAssigningBranch] = useState<{ id: string | null; name: string } | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    getAuthoritativeBranchesAction()
+      .then((res) => {
+        if (mounted && res.success && res.data) {
+          setAuthoritativeBranches(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const handleManageBranchProducts = (branchSlugOrId: string, branchName: string) => {
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (UUID_REGEX.test(branchSlugOrId)) {
+      setAssigningBranch({ id: branchSlugOrId, name: branchName });
+      return;
+    }
+    const matched = authoritativeBranches.find(
+      (b) =>
+        b.id === branchSlugOrId ||
+        b.name.toLowerCase().trim() === branchName.toLowerCase().trim()
+    );
+    setAssigningBranch({ id: matched?.id || null, name: branchName });
+  };
 
   const handleViewInvoice = async (orderId: string, stopInvoice?: any) => {
     if (!orderId) {
@@ -139,14 +172,18 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
     }
   };
 
-  const handleStockIncrement = (productId: string, productName: string) => {
-    adjustInventory(productId, 100, "Production Output");
-    showToast(`Added +10 crates (+100 sticks) to ${productName}`, "success");
+  const handleStockIncrement = async (productId: string, productName: string) => {
+    const res = await adjustInventory(productId, 100, "Production Output");
+    if (!res || res.success) {
+      showToast(`Added +10 crates (+100 sticks) to ${productName}`, "success");
+    }
   };
 
-  const handleStockDecrement = (productId: string, productName: string) => {
-    adjustInventory(productId, -100, "Manual Correction");
-    showToast(`Deducted 10 crates (100 sticks) from ${productName}`, "info");
+  const handleStockDecrement = async (productId: string, productName: string) => {
+    const res = await adjustInventory(productId, -100, "Manual Correction");
+    if (!res || res.success) {
+      showToast(`Deducted 10 crates (100 sticks) from ${productName}`, "info");
+    }
   };
 
   // Metrics for Dashboard
@@ -298,6 +335,7 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
             branches={branches}
             onToggleBranch={toggleBranchOpenStatus}
             onSetAllBranches={setAllBranchesOpenStatus}
+            onManageBranchProducts={handleManageBranchProducts}
           />
 
           <OrderReviewQueue />
@@ -311,6 +349,7 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
             branches={branches}
             onToggleBranch={toggleBranchOpenStatus}
             onSetAllBranches={setAllBranchesOpenStatus}
+            onManageBranchProducts={handleManageBranchProducts}
           />
         </div>
       )}
@@ -396,6 +435,20 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                         <span>OPTIMAL</span>
                       </span>
                     )}
+
+                    {/* Global Product Active Toggle */}
+                    <button
+                      type="button"
+                      onClick={() => toggleProductActive(prod.id)}
+                      title="Toggle global product availability across all branches"
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                        prod.isActive
+                          ? "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
+                          : "bg-slate-800 hover:bg-slate-900 text-white border-slate-900"
+                      }`}
+                    >
+                      {prod.isActive ? "Active" : "Inactive"}
+                    </button>
 
                     {/* Stock Quick Adjustment Buttons */}
                     <div className="flex items-center gap-1">
@@ -716,6 +769,16 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
         onClose={() => setIsAddFlavourModalOpen(false)}
         onAddProduct={addProduct}
         existingCount={products.length}
+      />
+
+      {/* Per-Branch Product Assignment Modal */}
+      <BranchProductAssignmentModal
+        isOpen={Boolean(assigningBranch)}
+        onClose={() => setAssigningBranch(null)}
+        branchId={assigningBranch?.id || null}
+        branchName={assigningBranch?.name || ""}
+        products={products}
+        onToast={showToast}
       />
 
       {/* Printable Slip Modal */}

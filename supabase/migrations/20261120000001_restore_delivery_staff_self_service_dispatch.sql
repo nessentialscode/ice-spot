@@ -59,6 +59,9 @@ DECLARE
     v_max_created_at TIMESTAMPTZ := NULL;
     v_pending_commitments NUMERIC := 0;
     v_atp NUMERIC := 0;
+    v_physical_available NUMERIC := 0;
+    v_prod_name TEXT := NULL;
+    v_blocking_order_number BIGINT := NULL;
     v_first_skipped_order_number BIGINT := NULL;
     v_has_skipped_orders BOOLEAN := FALSE;
 BEGIN
@@ -436,9 +439,30 @@ BEGIN
             v_fac_reserved := 0;
         END IF;
 
-        -- Calculate pending commitments for this product from skipped higher-priority orders
+        -- Fetch product name for clear error diagnostics
+        SELECT name INTO v_prod_name
+        FROM public.products
+        WHERE id = v_prod_id;
+
+        -- 1. Physical unreserved stock check FIRST
+        v_physical_available := v_fac_on_hand - v_fac_reserved;
+        IF v_physical_available < v_load_qty THEN
+            RAISE EXCEPTION 'Insufficient factory inventory for %: available %, requested % (on-hand %, reserved %)',
+                COALESCE(v_prod_name, v_prod_id::TEXT),
+                v_physical_available,
+                v_load_qty,
+                v_fac_on_hand,
+                v_fac_reserved;
+        END IF;
+
+        -- 2. Calculate pending commitments and blocking order number for this exact product
+        v_pending_commitments := 0;
+        v_blocking_order_number := NULL;
         IF v_has_skipped_orders THEN
-            SELECT COALESCE(SUM(oi.approved_quantity), 0) INTO v_pending_commitments
+            SELECT
+                COALESCE(SUM(oi.approved_quantity), 0),
+                (ARRAY_AGG(o.order_number ORDER BY COALESCE(o.week_start, o.created_at::date) ASC, o.created_at ASC))[1]
+            INTO v_pending_commitments, v_blocking_order_number
             FROM public.orders o
             JOIN public.order_items oi ON oi.order_id = o.id
             WHERE o.status IN ('approved', 'preparation', 'ready_for_dispatch')
@@ -458,25 +482,21 @@ BEGIN
               )
               AND oi.product_id = v_prod_id
               AND oi.approved_quantity > 0;
-        ELSE
-            v_pending_commitments := 0;
         END IF;
 
-        -- Available-to-Promise (ATP) = Physical on-hand - active reservations - pending higher-priority commitments
-        v_atp := v_fac_on_hand - v_fac_reserved - v_pending_commitments;
+        -- Available-to-Promise (ATP) = Physical unreserved stock - pending higher-priority commitments for this product
+        v_atp := v_physical_available - v_pending_commitments;
 
-        -- Check ATP constraint: if requested quantity exceeds ATP, priority override is mandatory
+        -- Check ATP constraint: only when earlier commitments for this same product reduce otherwise sufficient stock
         IF v_load_qty > v_atp THEN
             IF NOT (p_priority_override IS TRUE) THEN
-                RAISE EXCEPTION 'Priority Violation: Product % (% units requested) exceeds Available-to-Promise (% units available). Higher-priority queued order #% holds pending commitments. Priority override with mandatory reason (at least 5 characters) required.',
-                    v_prod_id, v_load_qty, v_atp, v_first_skipped_order_number;
+                RAISE EXCEPTION 'Priority Violation: % (% requested) exceeds Available-to-Promise (% available after % committed to earlier order #%). Priority override with mandatory reason (at least 5 characters) required.',
+                    COALESCE(v_prod_name, v_prod_id::TEXT),
+                    v_load_qty,
+                    v_atp,
+                    v_pending_commitments,
+                    COALESCE(v_blocking_order_number, v_first_skipped_order_number);
             END IF;
-        END IF;
-
-        -- Total physical availability check: cannot exceed physical on-hand minus active reservations
-        IF (v_fac_on_hand - v_fac_reserved) < v_load_qty THEN
-            RAISE EXCEPTION 'Insufficient factory inventory for product %: on-hand %, reserved %, available %, requested %',
-                v_prod_id, v_fac_on_hand, v_fac_reserved, (v_fac_on_hand - v_fac_reserved), v_load_qty;
         END IF;
 
         -- Atomically increment factory reserved_quantity
@@ -768,7 +788,7 @@ BEGIN
                   AND doi.quantity_loaded > 0
             LOOP
                 UPDATE public.inventory
-                SET reserved_quantity = pg_catalog.greatest(0, reserved_quantity - v_stop_item.qty_to_release),
+                SET reserved_quantity = GREATEST(0::NUMERIC, reserved_quantity - v_stop_item.qty_to_release),
                     updated_at = pg_catalog.now()
                 WHERE product_id = v_stop_item.product_id
                   AND branch_id IS NULL;
@@ -791,7 +811,7 @@ BEGIN
                   AND oi.approved_quantity > 0
             LOOP
                 UPDATE public.inventory
-                SET reserved_quantity = pg_catalog.greatest(0, reserved_quantity - v_stop_item.qty_to_release),
+                SET reserved_quantity = GREATEST(0::NUMERIC, reserved_quantity - v_stop_item.qty_to_release),
                     updated_at = pg_catalog.now()
                 WHERE product_id = v_stop_item.product_id
                   AND branch_id IS NULL;

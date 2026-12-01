@@ -298,7 +298,7 @@ BEGIN
         -- Release the entire expected allocation from factory reserved_quantity.
         UPDATE public.inventory
         SET quantity = quantity - (v_rec_qty + v_damaged_qty),
-            reserved_quantity = pg_catalog.greatest(0, reserved_quantity - v_exp_qty),
+            reserved_quantity = GREATEST(0::NUMERIC, reserved_quantity - v_exp_qty),
             updated_at = pg_catalog.now()
         WHERE product_id = v_prod_id AND branch_id IS NULL;
 
@@ -575,7 +575,7 @@ BEGIN
                   AND doi.quantity_loaded > 0
             LOOP
                 UPDATE public.inventory
-                SET reserved_quantity = pg_catalog.greatest(0, reserved_quantity - v_stop_item.qty_to_release),
+                SET reserved_quantity = GREATEST(0::NUMERIC, reserved_quantity - v_stop_item.qty_to_release),
                     updated_at = pg_catalog.now()
                 WHERE product_id = v_stop_item.product_id
                   AND branch_id IS NULL;
@@ -598,7 +598,7 @@ BEGIN
                   AND oi.approved_quantity > 0
             LOOP
                 UPDATE public.inventory
-                SET reserved_quantity = pg_catalog.greatest(0, reserved_quantity - v_stop_item.qty_to_release),
+                SET reserved_quantity = GREATEST(0::NUMERIC, reserved_quantity - v_stop_item.qty_to_release),
                     updated_at = pg_catalog.now()
                 WHERE product_id = v_stop_item.product_id
                   AND branch_id IS NULL;

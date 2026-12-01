@@ -9,7 +9,8 @@ import {
   MapPin,
   Clock,
   ShieldCheck,
-  Building2
+  Building2,
+  PackageCheck
 } from "lucide-react";
 import { Branch } from "@/types";
 
@@ -17,6 +18,7 @@ interface BranchOperationsSectionProps {
   branches: (Branch & { isOpen: boolean })[];
   onToggleBranch: (branchId: string) => void;
   onSetAllBranches: (isOpen: boolean) => void;
+  onManageBranchProducts?: (branchId: string, branchName: string) => void;
 }
 
 type RegionFilter = "all" | "thrissur-town" | "thrissur-coastal" | "ernakulam" | "palakkad" | "malappuram";
@@ -25,6 +27,7 @@ export function BranchOperationsSection({
   branches,
   onToggleBranch,
   onSetAllBranches,
+  onManageBranchProducts,
 }: BranchOperationsSectionProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState<RegionFilter>("all");
@@ -283,23 +286,36 @@ export function BranchOperationsSection({
               </div>
 
               {/* Action Bar */}
-              <div className="flex items-center justify-between pt-3 border-t border-slate-100/90">
+              <div className="flex items-center justify-between pt-3 border-t border-slate-100/90 gap-2 flex-wrap">
                 <span className="text-[11px] font-semibold text-slate-400">
                   {isOpen ? "Currently serving customers" : "Parlour marked temporarily closed"}
                 </span>
 
-                <button
-                  type="button"
-                  onClick={() => onToggleBranch(branch.id)}
-                  className={`px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 cursor-pointer active:scale-[0.98] ${
-                    isOpen
-                      ? "bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 hover:border-rose-300 shadow-2xs"
-                      : "bg-[#0F172A] hover:bg-[#1E293B] text-white shadow-xs"
-                  }`}
-                >
-                  <Power className={`w-3.5 h-3.5 ${isOpen ? "text-rose-600" : "text-emerald-400"}`} />
-                  <span>{isOpen ? "Mark Closed" : "Mark Open"}</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {onManageBranchProducts && !branch.isFactoryHeadquarters && (
+                    <button
+                      type="button"
+                      onClick={() => onManageBranchProducts(branch.id, branch.name)}
+                      className="px-3 py-1.5 text-xs font-bold rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition-all flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <PackageCheck className="w-3.5 h-3.5 text-[#D83162]" />
+                      <span>Products</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onToggleBranch(branch.id)}
+                    className={`px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 cursor-pointer active:scale-[0.98] ${
+                      isOpen
+                        ? "bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 hover:border-rose-300 shadow-2xs"
+                        : "bg-[#0F172A] hover:bg-[#1E293B] text-white shadow-xs"
+                    }`}
+                  >
+                    <Power className={`w-3.5 h-3.5 ${isOpen ? "text-rose-600" : "text-emerald-400"}`} />
+                    <span>{isOpen ? "Mark Closed" : "Mark Open"}</span>
+                  </button>
+                </div>
               </div>
             </div>
           );

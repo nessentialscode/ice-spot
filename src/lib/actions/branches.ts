@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
   validateSuperAdminAction,
@@ -106,6 +107,14 @@ export async function toggleBranchStatusAction(
         entity_id: updatedRows[0].id,
         details: { isActive: isOpen, actorRole: auth.profile?.role },
       });
+    }
+
+    try {
+      revalidatePath("/admin/super-admin");
+      revalidatePath("/admin/branch");
+      revalidatePath("/locations");
+    } catch {
+      // Ignore outside request context
     }
 
     return {
@@ -265,6 +274,53 @@ export async function getAllBranchStatusesAction(): Promise<ActionResult<Record<
     return {
       success: false,
       message: err.message || "Failed to load branch statuses.",
+    };
+  }
+}
+
+export interface AuthoritativeBranchRecord {
+  id: string;
+  code: string;
+  name: string;
+  isActive: boolean;
+}
+
+/**
+ * Retrieves authoritative branch UUIDs, codes, names, and active status from Supabase.
+ */
+export async function getAuthoritativeBranchesAction(): Promise<
+  ActionResult<AuthoritativeBranchRecord[]>
+> {
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("branches")
+      .select("id, code, name, is_active")
+      .order("code", { ascending: true });
+
+    if (error || !data) {
+      return {
+        success: false,
+        message: error?.message || "Failed to load branch registry.",
+        error: error?.code || "DB_ERROR",
+      };
+    }
+
+    return {
+      success: true,
+      message: "Branch registry loaded.",
+      data: data.map((b) => ({
+        id: b.id,
+        code: b.code,
+        name: b.name,
+        isActive: b.is_active,
+      })),
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err.message || "Failed to load branch registry.",
+      error: "SERVER_ERROR",
     };
   }
 }

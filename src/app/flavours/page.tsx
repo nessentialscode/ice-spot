@@ -1,22 +1,48 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { FLAVOURS } from "@/lib/data/flavours";
 import FlavourCard from "@/components/products/FlavourCard";
 import DripDivider from "@/components/home/DripDivider";
+import { getActivePublicProductsAction } from "@/lib/actions/inventory";
 
 export default function FlavoursPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [activeProductNames, setActiveProductNames] = useState<Set<string> | null>(null);
 
-  const categories = useMemo(() => {
-    const cats = new Set(FLAVOURS.map((f) => f.category));
-    return ["all", ...Array.from(cats)];
+  useEffect(() => {
+    let mounted = true;
+    getActivePublicProductsAction()
+      .then((res) => {
+        if (mounted && res.success && res.data && res.data.length > 0) {
+          setActiveProductNames(
+            new Set(res.data.map((p) => p.name.toLowerCase().trim()))
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
   }, []);
 
+  const visibleFlavours = useMemo(() => {
+    if (!activeProductNames) return FLAVOURS;
+    const matched = FLAVOURS.filter((f) =>
+      activeProductNames.has(f.name.toLowerCase().trim())
+    );
+    return matched.length > 0 ? matched : FLAVOURS;
+  }, [activeProductNames]);
+
+  const categories = useMemo(() => {
+    const cats = new Set(visibleFlavours.map((f) => f.category));
+    return ["all", ...Array.from(cats)];
+  }, [visibleFlavours]);
+
   const filteredFlavours = useMemo(() => {
-    if (selectedCategory === "all") return FLAVOURS;
-    return FLAVOURS.filter((f) => f.category === selectedCategory);
-  }, [selectedCategory]);
+    if (selectedCategory === "all") return visibleFlavours;
+    return visibleFlavours.filter((f) => f.category === selectedCategory);
+  }, [selectedCategory, visibleFlavours]);
 
   return (
     <div className="bg-[#FAF9F6]">

@@ -84,7 +84,7 @@ test("Critical Workflow Hardening Test Suite", async (t) => {
     assert.ok(
       migrationSql.includes("dispatch_out") &&
         migrationSql.includes("receipt_in") &&
-        migrationSql.includes("reserved_quantity = pg_catalog.greatest(0, reserved_quantity - v_exp_qty)"),
+        migrationSql.includes("reserved_quantity = GREATEST(0::NUMERIC, reserved_quantity - v_exp_qty)"),
       "rpc_confirm_receipt must decrement physical stock, release reservations, and record movements"
     );
   });
@@ -146,7 +146,7 @@ test("Critical Workflow Hardening Test Suite", async (t) => {
       "rpc_update_delivery_stop must filter reservations by both dispatch_id and order_id"
     );
     assert.ok(
-      migrationSql.includes("reserved_quantity = pg_catalog.greatest(0, reserved_quantity - v_stop_item.qty_to_release)"),
+      migrationSql.includes("reserved_quantity = GREATEST(0::NUMERIC, reserved_quantity - v_stop_item.qty_to_release)"),
       "rpc_update_delivery_stop must release factory reserved_quantity"
     );
   });
