@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { DeliveredOrdersSection } from "@/components/admin/DeliveredOrdersSection";
 import { BranchOrderDetailsSection } from "@/components/admin/BranchOrderDetailsSection";
 import { ReceiveShipmentModal } from "@/components/admin/ReceiveShipmentModal";
 import { InvoiceModal } from "@/components/admin/InvoiceModal";
@@ -1076,6 +1077,10 @@ export function BranchAdminView({
             availableProducts={products}
           />
         </div>
+      )}
+
+      {activeSection === "DELIVERED ORDERS" && (
+        <DeliveredOrdersSection branchId={effectiveBranchId} />
       )}
 
       {/* 4. INCOMING FACTORY DELIVERY SECTION */}

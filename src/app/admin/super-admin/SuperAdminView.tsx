@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { DeliveredOrdersSection } from "@/components/admin/DeliveredOrdersSection";
 import { OrderReviewQueue } from "@/components/admin/OrderReviewQueue";
 import { BranchOperationsSection } from "@/components/admin/BranchOperationsSection";
 import { AddFlavourModal } from "@/components/admin/AddFlavourModal";
@@ -327,6 +328,10 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
       )}
 
       {/* 4. FACTORY INVENTORY SECTION */}
+      {activeSection === "DELIVERED ORDERS" && (
+        <DeliveredOrdersSection groupByBranch />
+      )}
+
       {activeSection === "FACTORY INVENTORY" && (
         <div className="bg-white rounded-2xl sm:rounded-[22px] border border-slate-200/90 shadow-xs p-4 sm:p-7 animate-in fade-in duration-200">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 mb-5 border-b border-slate-100 gap-2">

@@ -91,6 +91,7 @@ export function AdminSidebar({
       badge: pendingOrdersCount > 0 ? pendingOrdersCount : undefined,
       badgeColor: "amber",
     },
+    { id: "DELIVERED ORDERS", label: "DELIVERED ORDERS", icon: Truck },
     {
       id: "FACTORY INVENTORY",
       label: "FACTORY INVENTORY",
@@ -125,6 +126,7 @@ export function AdminSidebar({
       badge: branchCorrectionCount > 0 ? `${branchCorrectionCount} Action` : undefined,
       badgeColor: "amber",
     },
+    { id: "DELIVERED ORDERS", label: "DELIVERED ORDERS", icon: Truck },
     { id: "INCOMING FACTORY DELIVERY", label: "INCOMING FACTORY DELIVERY", icon: Truck },
   ];
 
