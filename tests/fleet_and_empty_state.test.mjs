@@ -126,8 +126,13 @@ test("Fleet migration & server-authoritative empty state verification", async (s
 
     assert.equal(ctxSource.includes("INITIAL_ADMIN_PRODUCTS"), false);
     assert.equal(ctxSource.includes("INITIAL_FLEET_VEHICLES"), false);
+    assert.equal(ctxSource.includes("INITIAL_ADMIN_ORDERS"), false);
+    assert.equal(ctxSource.includes("INITIAL_DISPATCH_BATCHES"), false);
     assert.match(ctxSource, /useState<AdminProduct\[\]>\(\[\]\)/);
     assert.match(ctxSource, /useState<FleetVehicle\[\]>\(\[\]\)/);
+    assert.match(ctxSource, /useState<AdminOrder\[\]>\(\[\]\)/);
+    assert.match(ctxSource, /useState<DispatchBatch\[\]>\(\[\]\)/);
+    assert.match(ctxSource, /onAuthStateChange/);
     assert.match(ctxSource, /syncFleetVehiclesFromServer/);
     assert.match(ctxSource, /registerFleetVehicleAction/);
     assert.match(ctxSource, /updateFleetVehicleAction/);

@@ -17,12 +17,11 @@ import {
   FleetVehicle
 } from "@/types/admin";
 import {
-  INITIAL_ADMIN_ORDERS,
-  INITIAL_DISPATCH_BATCHES,
   INITIAL_ADMIN_USERS,
   INITIAL_DISCREPANCIES,
   INITIAL_INVENTORY_LOGS
 } from "@/lib/data/adminMockData";
+import { createClient as createBrowserSupabaseClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { BRANCHES } from "@/lib/data/branches";
 import { Branch } from "@/types";
 import {
@@ -201,9 +200,9 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [demoBranchId, setDemoBranchId] = useState<string>("ollur-branch");
   const [demoDriverId, setDemoDriverId] = useState<string>("usr-del-1");
 
-  const [orders, setOrders] = useState<AdminOrder[]>(INITIAL_ADMIN_ORDERS);
+  const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [products, setProducts] = useState<AdminProduct[]>([]);
-  const [dispatches, setDispatches] = useState<DispatchBatch[]>(INITIAL_DISPATCH_BATCHES);
+  const [dispatches, setDispatches] = useState<DispatchBatch[]>([]);
   const [users, setUsers] = useState<AdminUserAccount[]>(INITIAL_ADMIN_USERS);
   const [discrepancies, setDiscrepancies] = useState<DiscrepancyReport[]>(INITIAL_DISCREPANCIES);
   const [inventoryLogs, setInventoryLogs] = useState<InventoryAdjustmentLog[]>(INITIAL_INVENTORY_LOGS);
@@ -227,8 +226,6 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.orders) setOrders(parsed.orders);
-        if (parsed.dispatches) setDispatches(parsed.dispatches);
         if (parsed.users) setUsers(parsed.users);
         if (parsed.discrepancies) setDiscrepancies(parsed.discrepancies);
         if (parsed.inventoryLogs) setInventoryLogs(parsed.inventoryLogs);
@@ -442,6 +439,34 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       console.warn("[AdminContext] Failed to sync branches from server:", err);
     }
   }, []);
+
+  // Re-sync authoritative server state whenever auth session changes (e.g. sign-in on /admin)
+  useEffect(() => {
+    if (typeof window === "undefined" || !isSupabaseConfigured()) return;
+    const supabase = createBrowserSupabaseClient();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+        syncOrdersFromServer();
+        syncDispatchesFromServer();
+        syncProductsFromServer();
+        syncBranchesFromServer();
+        syncFleetVehiclesFromServer();
+      } else if (event === "SIGNED_OUT") {
+        setOrders([]);
+        setDispatches([]);
+        setProducts([]);
+        setFleetVehicles([]);
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch {
+          // ignore storage errors
+        }
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [syncOrdersFromServer, syncDispatchesFromServer, syncProductsFromServer, syncBranchesFromServer, syncFleetVehiclesFromServer]);
 
   const submitOrder = (data: {
     branchId: string;
