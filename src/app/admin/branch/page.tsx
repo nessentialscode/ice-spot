@@ -5,6 +5,7 @@ import {
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { BranchAdminView } from "./BranchAdminView";
 import { AdminProduct } from "@/types/admin";
+import { BranchCatalogStatus, resolveBranchCatalogState } from "./catalog-state";
 
 interface BranchAdminPageProps {
   searchParams?: Promise<{ branchId?: string }>;
@@ -18,12 +19,13 @@ export default async function BranchAdminPage({ searchParams }: BranchAdminPageP
   const resolution = await resolveBranchIdentityForProfile(profile, resolvedParams?.branchId);
 
   // Load products from public.products with verified database UUIDs
-  let products: AdminProduct[] | undefined = undefined;
+  let products: AdminProduct[] = [];
+  let catalogStatus: BranchCatalogStatus = "load_error";
   try {
     const supabase = await createServerSupabaseClient();
     const { data: dbProducts, error: dbProductsErr } = await supabase
       .from("products")
-      .select("id, sku, name, description, unit, selling_price, is_active")
+      .select("id, sku, name, description, is_active")
       .eq("is_active", true)
       .order("display_order", { ascending: true });
 
@@ -31,43 +33,16 @@ export default async function BranchAdminPage({ searchParams }: BranchAdminPageP
       console.warn("[BranchAdminPage] Error fetching database products:", dbProductsErr.message);
     }
 
-    if (dbProducts && dbProducts.length > 0) {
-      let filteredDbProducts = dbProducts;
-
-      // Enforce per-branch product assignment when branch_products table is present
-      if (resolution.branch?.id) {
-        const { data: assignedRows, error: assignErr } = await supabase
-          .from("branch_products")
-          .select("product_id")
-          .eq("branch_id", resolution.branch.id)
-          .eq("is_assigned", true);
-
-        if (!assignErr && assignedRows) {
-          const assignedSet = new Set(assignedRows.map((r: any) => r.product_id));
-          filteredDbProducts = dbProducts.filter((p) => assignedSet.has(p.id));
-        } else if (assignErr && assignErr.code !== "42P01") {
-          console.warn("[BranchAdminPage] Error fetching branch_products:", assignErr.message);
-        }
-      }
-
-      products = filteredDbProducts.map((p) => ({
-        id: p.id,
-        name: p.name,
-        sku: p.sku,
-        category: p.description || "Fruit Ice Stick",
-        packType: "Box of 10 Sticks (1 Crate)",
-        unitsPerPack: 10,
-        imageUrl: "/assets/sticks/stick_strawberry.png",
-        color: "#D83162",
-        isAvailable: true,
-        isActive: p.is_active,
-        currentStock: 1000,
-        reservedStock: 100,
-        minStockAlert: 100,
-      }));
-    }
-  } catch (err) {
-    console.warn("[BranchAdminPage] Falling back to default products:", err);
+    const catalogResolution = resolveBranchCatalogState({
+      dbProducts: dbProducts || null,
+      productsError: dbProductsErr,
+      branchId: resolution.branch?.id,
+    });
+    products = catalogResolution.products;
+    catalogStatus = catalogResolution.status;
+  } catch (err: any) {
+    console.warn("[BranchAdminPage] Failed to load branch catalog:", err?.message || err);
+    catalogStatus = "load_error";
   }
 
   // Check if target branch has an active order pending review
@@ -133,6 +108,7 @@ export default async function BranchAdminPage({ searchParams }: BranchAdminPageP
       availableBranches={resolution.availableBranches}
       resolutionError={resolution.error}
       initialProducts={products}
+      catalogStatus={catalogStatus}
       initialPendingOrder={initialPendingOrder}
     />
   );

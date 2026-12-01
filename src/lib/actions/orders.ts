@@ -73,10 +73,9 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 /**
  * Creates a new order using the transactional RPC or safe transactional writes.
  */
-async function validateBranchOrderingEligibility(
+async function validateOpenBranch(
   supabase: any,
-  branchId: string,
-  productIds: string[]
+  branchId: string
 ): Promise<{ ok: true } | { ok: false; message: string; error: string }> {
   try {
     const branchRes = await supabase
@@ -93,23 +92,6 @@ async function validateBranchOrderingEligibility(
       };
     }
 
-    const assignRes = await supabase
-      .from("branch_products")
-      .select("product_id")
-      .eq("branch_id", branchId)
-      .eq("is_assigned", true);
-
-    if (assignRes && !assignRes.error && Array.isArray(assignRes.data)) {
-      const assignedSet = new Set(assignRes.data.map((r: any) => r.product_id));
-      const unassigned = productIds.filter((pid) => !assignedSet.has(pid));
-      if (unassigned.length > 0) {
-        return {
-          ok: false,
-          message: `One or more selected products are not assigned to this branch (${unassigned[0]}).`,
-          error: "PRODUCT_NOT_ASSIGNED",
-        };
-      }
-    }
   } catch {
     // Allow authoritative DB RPCs (rpc_create_order / rpc_resubmit_order) to enforce when mocked
   }
@@ -196,10 +178,9 @@ export async function createOrderAction(
       };
     }
 
-    const eligibility = await validateBranchOrderingEligibility(
+    const eligibility = await validateOpenBranch(
       supabase,
-      targetBranchId,
-      input.items.map((it) => it.productId)
+      targetBranchId
     );
     if (!eligibility.ok) {
       return {
@@ -731,10 +712,9 @@ export async function resubmitCorrectedOrderAction(
       };
     }
 
-    const eligibility = await validateBranchOrderingEligibility(
+    const eligibility = await validateOpenBranch(
       supabase,
-      order.branch_id,
-      input.items.map((it) => it.productId)
+      order.branch_id
     );
     if (!eligibility.ok) {
       return {

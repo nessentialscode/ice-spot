@@ -1,6 +1,6 @@
 "use client";
 
-import React, { ReactNode, useState } from "react";
+import React, { ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
@@ -46,9 +46,27 @@ export function AdminShell({
 }: AdminShellProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const { resetDemoData, showToast } = useAdmin();
+  const { resetDemoData, showToast, syncOrdersFromServer } = useAdmin();
   const [isExiting, setIsExiting] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  // Order decisions can come from a different signed-in portal.
+  useEffect(() => {
+    if (!userEmail) return;
+
+    const refreshOrders = () => {
+      if (document.visibilityState === "visible") {
+        void syncOrdersFromServer();
+      }
+    };
+    refreshOrders();
+    const interval = window.setInterval(refreshOrders, 15_000);
+    document.addEventListener("visibilitychange", refreshOrders);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshOrders);
+    };
+  }, [syncOrdersFromServer, userEmail]);
 
   // Link logo to current portal home rather than unauthenticated login page
   const portalHomeHref = pathname?.includes("/admin/branch")
@@ -72,6 +90,7 @@ export function AdminShell({
 
   const handleRefresh = () => {
     if (userEmail) {
+      void syncOrdersFromServer();
       router.refresh();
       showToast("Operational portal view refreshed", "info");
       return;

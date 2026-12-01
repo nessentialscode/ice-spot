@@ -1,17 +1,15 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { OrderReviewQueue } from "@/components/admin/OrderReviewQueue";
 import { BranchOperationsSection } from "@/components/admin/BranchOperationsSection";
-import { BranchProductAssignmentModal } from "@/components/admin/BranchProductAssignmentModal";
 import { AddFlavourModal } from "@/components/admin/AddFlavourModal";
 import { PrintablePackingSlip } from "@/components/admin/PrintablePackingSlip";
 import { OrderDetailModal } from "@/components/admin/OrderDetailModal";
 import { InvoiceModal } from "@/components/admin/InvoiceModal";
 import { downloadInvoiceDocument } from "@/lib/utils/invoiceDownload";
 import { getInvoiceForOrderAction } from "@/lib/actions/invoices";
-import { getAuthoritativeBranchesAction, AuthoritativeBranchRecord } from "@/lib/actions/branches";
 import { useAdmin } from "@/context/AdminContext";
 import { AdminOrder, DispatchBatch, Invoice } from "@/types/admin";
 import { LiveGpsFleetMap } from "@/components/admin/LiveGpsFleetMap";
@@ -66,37 +64,6 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
   const [receivingOrder, setReceivingOrder] = useState<{ order: AdminOrder; dispatch?: DispatchBatch } | null>(null);
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
   const [isInvoiceLoading, setIsInvoiceLoading] = useState(false);
-  const [authoritativeBranches, setAuthoritativeBranches] = useState<AuthoritativeBranchRecord[]>([]);
-  const [assigningBranch, setAssigningBranch] = useState<{ id: string | null; name: string } | null>(null);
-
-  useEffect(() => {
-    let mounted = true;
-    getAuthoritativeBranchesAction()
-      .then((res) => {
-        if (mounted && res.success && res.data) {
-          setAuthoritativeBranches(res.data);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const handleManageBranchProducts = (branchSlugOrId: string, branchName: string) => {
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (UUID_REGEX.test(branchSlugOrId)) {
-      setAssigningBranch({ id: branchSlugOrId, name: branchName });
-      return;
-    }
-    const matched = authoritativeBranches.find(
-      (b) =>
-        b.id === branchSlugOrId ||
-        b.name.toLowerCase().trim() === branchName.toLowerCase().trim()
-    );
-    setAssigningBranch({ id: matched?.id || null, name: branchName });
-  };
-
   const handleViewInvoice = async (orderId: string, stopInvoice?: any) => {
     if (!orderId) {
       showToast("No order linked to this stop.", "info");
@@ -335,7 +302,6 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
             branches={branches}
             onToggleBranch={toggleBranchOpenStatus}
             onSetAllBranches={setAllBranchesOpenStatus}
-            onManageBranchProducts={handleManageBranchProducts}
           />
 
           <OrderReviewQueue />
@@ -349,7 +315,6 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
             branches={branches}
             onToggleBranch={toggleBranchOpenStatus}
             onSetAllBranches={setAllBranchesOpenStatus}
-            onManageBranchProducts={handleManageBranchProducts}
           />
         </div>
       )}
@@ -769,16 +734,6 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
         onClose={() => setIsAddFlavourModalOpen(false)}
         onAddProduct={addProduct}
         existingCount={products.length}
-      />
-
-      {/* Per-Branch Product Assignment Modal */}
-      <BranchProductAssignmentModal
-        isOpen={Boolean(assigningBranch)}
-        onClose={() => setAssigningBranch(null)}
-        branchId={assigningBranch?.id || null}
-        branchName={assigningBranch?.name || ""}
-        products={products}
-        onToast={showToast}
       />
 
       {/* Printable Slip Modal */}

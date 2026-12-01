@@ -698,4 +698,32 @@ test("IceSpot — Pending Migrations Validation & Per-Branch Product Assignment 
     );
     assert.equal(dspRes.rows[0].res.success, true);
   });
+  await suite.test("shared catalogue migration allows orders and corrections without branch assignment rows", async () => {
+    const migration = fs.readFileSync(
+      path.join(rootDir, "supabase/migrations/20261201000002_share_active_flavours_across_branches.sql"),
+      "utf8",
+    );
+    await db.exec(migration);
+    await db.exec("DELETE FROM public.branch_products");
+    await db.exec(`UPDATE public.orders SET status = 'cancelled' WHERE branch_id = '${BRANCH_A_ID}' AND status IN ('submitted', 'under_review');`);
+    await setSessionUser(db, BRANCH_A_ADMIN_ID);
+
+    const query = "SELECT public.rpc_create_order($1, $2, $3, $4::jsonb) AS res";
+    const item = JSON.stringify([{ product_id: PROD_2_ID, requested_quantity: 2 }]);
+    await assert.rejects(
+      () => db.query(query, [BRANCH_B_ID, "2026-12-06", "", item]),
+      /branch|authoriz/i,
+    );
+    const created = await db.query(query, [BRANCH_A_ID, "2026-12-06", "", item]);
+    const orderId = created.rows[0].res.order_id;
+    assert.ok(orderId);
+
+    await db.exec(`UPDATE public.orders SET status = 'amendment_requested' WHERE id = '${orderId}';`);
+    const revised = await db.query(
+      "SELECT public.rpc_resubmit_order($1, $2, $3, $4::jsonb) AS res",
+      [orderId, "2026-12-06", "", JSON.stringify([{ product_id: PROD_2_ID, quantity: 3 }])],
+    );
+    assert.equal(revised.rows[0].res.status, "submitted");
+  });
+
 });

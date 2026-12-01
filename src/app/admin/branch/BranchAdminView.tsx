@@ -13,6 +13,7 @@ import {
   BranchResolutionStatus,
   VerifiedBranchInfo,
 } from "@/lib/supabase/server-auth";
+import type { BranchCatalogStatus } from "./catalog-state";
 import { createOrderAction } from "@/lib/actions/orders";
 import {
   Store,
@@ -43,6 +44,7 @@ interface BranchAdminViewProps {
   availableBranches?: VerifiedBranchInfo[];
   resolutionError?: string;
   initialProducts?: AdminProduct[];
+  catalogStatus?: BranchCatalogStatus;
   initialPendingOrder?: {
     id: string;
     orderNumber: string;
@@ -61,6 +63,7 @@ export function BranchAdminView({
   availableBranches = [],
   resolutionError,
   initialProducts,
+  catalogStatus = "ready",
   initialPendingOrder = null
 }: BranchAdminViewProps) {
   const {
@@ -116,7 +119,11 @@ export function BranchAdminView({
         (activeBranch?.code && o.branchCode?.toLowerCase() === activeBranch.code.toLowerCase()) ||
         (activeBranch?.name && o.branchName?.toLowerCase() === activeBranch.name.toLowerCase());
       return matchesBranch && (o.status === "submitted" || o.status === "under-review");
-    }) || initialPendingOrder;
+    }) || (
+      initialPendingOrder && !orders.some((order) => order.id === initialPendingOrder.id)
+        ? initialPendingOrder
+        : null
+    );
 
   // Determine if branch has an order returned for correction by Super Admin
   const activeCorrectionOrder = orders.find((o) => {
@@ -157,6 +164,7 @@ export function BranchAdminView({
   const [requestedDate, setRequestedDate] = useState(() => getTodayDateString());
   const [orderNotes, setOrderNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
 
   const updateQuantity = (productId: string, delta: number) => {
     setOrderQuantities((prev) => {
@@ -182,6 +190,8 @@ export function BranchAdminView({
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setSubmissionError(null);
 
     if (products.length === 0) {
       showToast("Submission blocked: No active database products available to order.", "error");
@@ -243,8 +253,10 @@ export function BranchAdminView({
       });
 
       if (!result.success) {
-        showToast(`Order submission failed: ${result.message}`, "error");
-        setIsSubmitting(false);
+        setSubmissionError(result.message);
+        if (result.error === "PENDING_ORDER_EXISTS") {
+          void syncOrdersFromServer();
+        }
         return;
       }
 
@@ -275,8 +287,9 @@ export function BranchAdminView({
         `Order #${result.data?.orderNumber || "submitted"} confirmed and sent to Varavoor Factory!`,
         "success"
       );
-    } catch (err: any) {
-      showToast(`Submission error: ${err?.message || "Unexpected failure"}`, "error");
+    } catch {
+      setSubmissionError("Could not confirm submission. Check Order Details before retrying.");
+      void syncOrdersFromServer();
     } finally {
       setIsSubmitting(false);
     }
@@ -454,9 +467,15 @@ export function BranchAdminView({
         {products.length === 0 ? (
           <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-200 rounded-2xl mb-6">
             <AlertCircle className="w-8 h-8 text-amber-500 mx-auto mb-2" />
-            <h3 className="text-sm font-bold text-slate-800">No Authoritative Database Products Available</h3>
+            <h3 className="text-sm font-bold text-slate-800">
+              {catalogStatus === "no_active_products"
+                ? "No Active Flavours in Catalog"
+                : "No Authoritative Database Products Available"}
+            </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Unable to load active products from the database catalog. Order submission is disabled until verified catalog records are available.
+              {catalogStatus === "no_active_products"
+                ? "No active flavours are currently enabled in the factory catalog. Order submission is disabled until a Super Admin activates flavours."
+                : "Unable to load active products from the database catalog. Order submission is disabled until verified catalog records are available."}
             </p>
           </div>
         ) : (
@@ -593,6 +612,11 @@ export function BranchAdminView({
               </span>
             )}
 
+            {submissionError && (
+              <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                {submissionError}
+              </p>
+            )}
             <button
               type="submit"
               id="btn-submit-branch-order"
