@@ -47,6 +47,7 @@ export interface AdminProduct {
   currentStock: number; // in units/sticks
   reservedStock: number;
   minStockAlert: number;
+  sellingPrice?: number | null;
 }
 
 export interface OrderItem {

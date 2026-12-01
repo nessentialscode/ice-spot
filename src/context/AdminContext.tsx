@@ -1914,7 +1914,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         sku: productData.sku,
         description: (productData as any).description,
         unit: productData.packType || "pack",
-        sellingPrice: (productData as any).sellingPrice,
+        sellingPrice: productData.sellingPrice ?? undefined,
         displayOrder: products.length + 1,
         category: productData.category,
         packType: productData.packType,

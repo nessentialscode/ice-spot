@@ -155,12 +155,21 @@ export async function createProductAction(
 
     const supabase = await createServerSupabaseClient();
     const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const price = input.sellingPrice;
+    if (typeof price !== "number" || !Number.isFinite(price) || price < 0.01 || price > 99999999.99) {
+      return {
+        success: false,
+        message: "Enter a valid wholesale price per crate.",
+        error: "VALIDATION_ERROR",
+      };
+    }
+
     const insertPayload: Record<string, any> = {
       sku: input.sku.trim(),
       name: input.name.trim(),
       description: input.description?.trim() || null,
       unit: input.unit || "pack",
-      selling_price: input.sellingPrice ?? null,
+      selling_price: price,
       display_order: input.displayOrder ?? 0,
       is_active: true,
     };

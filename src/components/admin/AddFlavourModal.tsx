@@ -39,6 +39,7 @@ export function AddFlavourModal({
   const [currentStock, setCurrentStock] = useState(250);
   const [minStockAlert, setMinStockAlert] = useState(50);
   const [selectedColor, setSelectedColor] = useState("#E22F62");
+  const [sellingPrice, setSellingPrice] = useState("");
   const [description, setDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -56,6 +57,7 @@ export function AddFlavourModal({
         name: name.trim(),
         sku: sku.trim() || `SKU-${Date.now().toString(36).toUpperCase()}`,
         category,
+        sellingPrice: Number(sellingPrice),
         packType,
         unitsPerPack: Number(unitsPerPack) || 10,
         currentStock: Number(currentStock) || 0,
@@ -193,6 +195,20 @@ export function AddFlavourModal({
               </select>
             </div>
           </div>
+
+          <label className="block text-[11px] font-bold text-slate-500">
+            Wholesale price per crate (₹)
+            <input
+              type="number"
+              required
+              min="0.01"
+              max="99999999.99"
+              step="0.01"
+              value={sellingPrice}
+              onChange={(event) => setSellingPrice(event.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-800"
+            />
+          </label>
 
           {/* Stock Levels & Thresholds */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

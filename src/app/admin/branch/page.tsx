@@ -25,7 +25,7 @@ export default async function BranchAdminPage({ searchParams }: BranchAdminPageP
     const supabase = await createServerSupabaseClient();
     const { data: dbProducts, error: dbProductsErr } = await supabase
       .from("products")
-      .select("id, sku, name, description, is_active")
+      .select("id, sku, name, description, is_active, selling_price")
       .eq("is_active", true)
       .order("display_order", { ascending: true });
 

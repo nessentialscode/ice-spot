@@ -39,6 +39,7 @@ test("existing and newly added active flavours appear in every linked branch", (
     assert.deepEqual(catalog.products.map((product) => product.sku), [
       "FLV-ALPH-01", "FLV-OREO-02", "FLV-NEW",
     ]);
+    assert.deepEqual(catalog.products.map((product) => product.sellingPrice), [25, 30, 25]);
     assert.ok(catalog.products.every((product) => product.currentStock === 0));
   }
 });

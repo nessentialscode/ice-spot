@@ -176,7 +176,12 @@ export function BranchAdminView({
 
   const totalCrates = Object.values(orderQuantities).reduce((sum, q) => sum + q, 0);
   const totalSticks = totalCrates * 10;
-  const estimatedCost = totalCrates * 360;
+  const selectedProducts = products.filter((product) => (orderQuantities[product.id] || 0) > 0);
+  const hasUnpricedProducts = selectedProducts.some((product) => !(Number(product.sellingPrice) > 0));
+  const estimatedCost = selectedProducts.reduce(
+    (total, product) => total + (orderQuantities[product.id] || 0) * Number(product.sellingPrice),
+    0
+  );
 
   // Dispatches filtered for the active branch
   const currentBranchDispatches = dispatches.filter((d) =>
@@ -205,6 +210,11 @@ export function BranchAdminView({
 
     if (totalCrates === 0) {
       showToast("Please add at least 1 crate before placing an order.", "error");
+      return;
+    }
+
+    if (hasUnpricedProducts) {
+      setSubmissionError("A selected flavour has no wholesale price. Ask Super Admin to set its price before submitting.");
       return;
     }
 
@@ -591,7 +601,7 @@ export function BranchAdminView({
               {totalCrates} Crates ({totalSticks} Sticks)
             </strong>
             <span className="text-xs text-slate-400 font-medium ml-2">
-              &bull; Est. Wholesale Value: ₹{estimatedCost.toLocaleString("en-IN")}
+              &bull; {hasUnpricedProducts ? "Wholesale price missing for a selected flavour" : `Est. Wholesale Value: ₹${estimatedCost.toLocaleString("en-IN")}`}
             </span>
           </div>
 

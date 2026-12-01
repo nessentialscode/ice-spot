@@ -11,6 +11,7 @@ export interface DbProductRow {
   name: string;
   description: string | null;
   is_active: boolean;
+  selling_price?: number | null;
 }
 
 export interface DbQueryErrorLike {
@@ -56,6 +57,7 @@ export function resolveBranchCatalogState(params: {
     color: "#D83162",
     isAvailable: true,
     isActive: p.is_active,
+    sellingPrice: p.selling_price ?? null,
     currentStock: 0,
     reservedStock: 0,
     minStockAlert: 100,
