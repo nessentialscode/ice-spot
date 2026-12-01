@@ -450,7 +450,6 @@ test("8. Tab filtering logic matches all 4 required status categories", () => {
         return (
           normStatus === "approved" ||
           normStatus === "dispatched" ||
-          normStatus === "delivered" ||
           normStatus === "ready-for-dispatch" ||
           normStatus === "preparation"
         );
@@ -474,7 +473,8 @@ test("8. Tab filtering logic matches all 4 required status categories", () => {
   const awaitingOrders = filterByTab("awaiting", sampleOrders);
 
   assert.equal(allOrders.length, 7);
-  assert.equal(approvedOrders.length, 3); // approved, dispatched, delivered
+  assert.deepEqual(approvedOrders.map((order) => order.id), ["3", "4"]);
+  assert.ok(allOrders.some((order) => order.status === "delivered"));
   assert.equal(rejectedOrders.length, 1); // cancelled
   assert.equal(correctionOrders.length, 1); // amendment_requested
   assert.equal(awaitingOrders.length, 2); // submitted, under_review

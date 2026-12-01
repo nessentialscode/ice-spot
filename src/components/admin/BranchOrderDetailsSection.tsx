@@ -18,6 +18,8 @@ import {
 
 export type BranchOrderTab = "all" | "awaiting" | "approved" | "rejected" | "correction";
 
+const APPROVED_ORDER_STATUSES = new Set(["approved", "dispatched", "ready-for-dispatch", "preparation"]);
+
 interface BranchOrderDetailsSectionProps {
   branchId?: string;
   availableProducts?: AdminProduct[];
@@ -78,12 +80,7 @@ export function BranchOrderDetailsSection({
     // 1. Tab check
     let matchesTab = false;
     if (activeTab === "approved") {
-      matchesTab =
-        normStatus === "approved" ||
-        normStatus === "dispatched" ||
-        normStatus === "delivered" ||
-        normStatus === "ready-for-dispatch" ||
-        normStatus === "preparation";
+      matchesTab = APPROVED_ORDER_STATUSES.has(normStatus);
     } else if (activeTab === "awaiting") {
       matchesTab = normStatus === "submitted" || normStatus === "under-review";
     } else if (activeTab === "correction") {
@@ -110,16 +107,9 @@ export function BranchOrderDetailsSection({
   });
 
   // Tab Counts for badges
-  const approvedCount = orders.filter((o) => {
-    const s = o.status.replace(/_/g, "-");
-    return (
-      s === "approved" ||
-      s === "dispatched" ||
-      s === "delivered" ||
-      s === "ready-for-dispatch" ||
-      s === "preparation"
-    );
-  }).length;
+  const approvedCount = orders.filter((order) =>
+    APPROVED_ORDER_STATUSES.has(order.status.replace(/_/g, "-"))
+  ).length;
   const awaitingCount = orders.filter((o) => {
     const s = o.status.replace(/_/g, "-");
     return s === "submitted" || s === "under-review";
