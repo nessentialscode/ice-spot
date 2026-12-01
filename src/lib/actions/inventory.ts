@@ -185,6 +185,32 @@ export async function createProductAction(
       };
     }
 
+    if (input.currentStock && Number.isFinite(input.currentStock) && input.currentStock > 0) {
+      const unitsPerPack = input.unitsPerPack && input.unitsPerPack > 0 ? input.unitsPerPack : 10;
+      const crateDelta = input.currentStock / unitsPerPack;
+      const { error: stockError } = await supabase.rpc("rpc_adjust_inventory", {
+        p_product_id: data.id,
+        p_branch_id: null,
+        p_delta: crateDelta,
+        p_reason: "Production Output",
+      });
+      if (stockError) {
+        return {
+          success: false,
+          message: `Product created, but initial stock failed to save: ${stockError.message}`,
+          error: stockError.code || "STOCK_INIT_ERROR",
+        };
+      }
+    }
+
+    try {
+      revalidatePath("/admin/super-admin");
+      revalidatePath("/admin/branch");
+      revalidatePath("/flavours");
+    } catch {
+      // Ignore outside request context
+    }
+
     return {
       success: true,
       message: "Product created successfully.",

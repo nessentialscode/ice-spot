@@ -270,7 +270,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
     syncOrdersFromServer().catch(() => { });
     setVehFormError(null);
     setEditingVehicleId(null);
-    const defaultReg = fleetVehicles[0]?.registrationNumber || "KL-09-AQ-9955";
+    const defaultReg = fleetVehicles[0]?.registrationNumber || "";
     const defaultModel = fleetVehicles[0]?.modelOrType || "Insulated Reefer Van";
     const defaultCrates = fleetVehicles[0]?.capacityCrates || 55;
     setVehRegInput(defaultReg);
@@ -641,7 +641,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
 
       // Ensure vehicle is in fleet registry
       if (!fleetVehicles.some((v) => v.registrationNumber.toUpperCase() === reg)) {
-        addFleetVehicle({
+        await addFleetVehicle({
           registrationNumber: reg,
           modelOrType: (newDeliveryModel || vehTypeInput).trim() || "Insulated Reefer Van",
           capacityCrates: newDeliveryCrates > 0 ? newDeliveryCrates : 24,
@@ -680,7 +680,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
     setVehFormError(null);
   };
 
-  const handleSaveVehicleSubmit = (e: React.FormEvent) => {
+  const handleSaveVehicleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const reg = vehRegInput.trim().toUpperCase();
     if (!reg) {
@@ -697,7 +697,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
     }
 
     if (editingVehicleId) {
-      const res = updateFleetVehicle(editingVehicleId, {
+      const res = await updateFleetVehicle(editingVehicleId, {
         registrationNumber: reg,
         modelOrType: vehTypeInput.trim() || "Reefer Van",
         capacityCrates: vehCapacityInput > 0 ? vehCapacityInput : 24,
@@ -707,7 +707,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
         return;
       }
     } else {
-      const res = addFleetVehicle({
+      const res = await addFleetVehicle({
         registrationNumber: reg,
         modelOrType: vehTypeInput.trim() || "Reefer Van",
         capacityCrates: vehCapacityInput > 0 ? vehCapacityInput : 24,
@@ -2843,10 +2843,9 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
 
                           <button
                             type="button"
-                            onClick={() => deleteFleetVehicle(veh.id)}
-                            disabled={fleetVehicles.length <= 1}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed shadow-2xs"
-                            title={fleetVehicles.length <= 1 ? "At least 1 vehicle required" : "Delete vehicle from registry"}
+                            onClick={() => void deleteFleetVehicle(veh.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 transition-all cursor-pointer shadow-2xs"
+                            title="Delete vehicle from registry"
                             aria-label={`Delete vehicle ${veh.registrationNumber}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />

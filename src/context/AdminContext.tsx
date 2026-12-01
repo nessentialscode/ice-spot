@@ -17,13 +17,11 @@ import {
   FleetVehicle
 } from "@/types/admin";
 import {
-  INITIAL_ADMIN_PRODUCTS,
   INITIAL_ADMIN_ORDERS,
   INITIAL_DISPATCH_BATCHES,
   INITIAL_ADMIN_USERS,
   INITIAL_DISCREPANCIES,
-  INITIAL_INVENTORY_LOGS,
-  INITIAL_FLEET_VEHICLES
+  INITIAL_INVENTORY_LOGS
 } from "@/lib/data/adminMockData";
 import { BRANCHES } from "@/lib/data/branches";
 import { Branch } from "@/types";
@@ -58,6 +56,12 @@ import {
   setAllBranchesStatusAction,
   getAllBranchStatusesAction,
 } from "@/lib/actions/branches";
+import {
+  getFleetVehiclesAction,
+  registerFleetVehicleAction,
+  updateFleetVehicleAction,
+  deleteFleetVehicleAction,
+} from "@/lib/actions/fleet";
 
 interface ToastNotification {
   id: number;
@@ -183,9 +187,9 @@ interface AdminContextType {
   saveProduct: (product: AdminProduct) => void;
   resetDemoData: () => void;
   fleetVehicles: FleetVehicle[];
-  addFleetVehicle: (data: { registrationNumber: string; modelOrType: string; capacityCrates?: number }) => { success: boolean; message: string; vehicle?: FleetVehicle };
-  updateFleetVehicle: (id: string, data: { registrationNumber: string; modelOrType: string; capacityCrates?: number }) => { success: boolean; message: string };
-  deleteFleetVehicle: (id: string) => { success: boolean; message: string };
+  addFleetVehicle: (data: { registrationNumber: string; modelOrType: string; capacityCrates?: number }) => Promise<{ success: boolean; message: string; vehicle?: FleetVehicle }>;
+  updateFleetVehicle: (id: string, data: { registrationNumber: string; modelOrType: string; capacityCrates?: number }) => Promise<{ success: boolean; message: string }>;
+  deleteFleetVehicle: (id: string) => Promise<{ success: boolean; message: string }>;
 }
 
 const AdminContext = createContext<AdminContextType | undefined>(undefined);
@@ -198,7 +202,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [demoDriverId, setDemoDriverId] = useState<string>("usr-del-1");
 
   const [orders, setOrders] = useState<AdminOrder[]>(INITIAL_ADMIN_ORDERS);
-  const [products, setProducts] = useState<AdminProduct[]>(INITIAL_ADMIN_PRODUCTS);
+  const [products, setProducts] = useState<AdminProduct[]>([]);
   const [dispatches, setDispatches] = useState<DispatchBatch[]>(INITIAL_DISPATCH_BATCHES);
   const [users, setUsers] = useState<AdminUserAccount[]>(INITIAL_ADMIN_USERS);
   const [discrepancies, setDiscrepancies] = useState<DiscrepancyReport[]>(INITIAL_DISCREPANCIES);
@@ -206,7 +210,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [branches, setBranches] = useState<(Branch & { isOpen: boolean })[]>(() =>
     BRANCHES.map((b) => ({ ...b, isOpen: b.status !== "candidate" }))
   );
-  const [fleetVehicles, setFleetVehicles] = useState<FleetVehicle[]>(INITIAL_FLEET_VEHICLES);
+  const [fleetVehicles, setFleetVehicles] = useState<FleetVehicle[]>([]);
   const [toast, setToast] = useState<ToastNotification | null>(null);
   const [inFlightReceipts, setInFlightReceipts] = useState<Record<string, boolean>>({});
   const [isHydrated, setIsHydrated] = useState(false);
@@ -224,13 +228,11 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed.orders) setOrders(parsed.orders);
-        if (parsed.products) setProducts(parsed.products);
         if (parsed.dispatches) setDispatches(parsed.dispatches);
         if (parsed.users) setUsers(parsed.users);
         if (parsed.discrepancies) setDiscrepancies(parsed.discrepancies);
         if (parsed.inventoryLogs) setInventoryLogs(parsed.inventoryLogs);
         if (parsed.branches) setBranches(parsed.branches);
-        if (parsed.fleetVehicles && Array.isArray(parsed.fleetVehicles)) setFleetVehicles(parsed.fleetVehicles);
         if (parsed.demoRole) setDemoRole(parsed.demoRole);
         if (parsed.demoBranchId) setDemoBranchId(parsed.demoBranchId);
         if (parsed.demoDriverId) setDemoDriverId(parsed.demoDriverId);
@@ -243,6 +245,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       syncDispatchesFromServer();
       syncProductsFromServer();
       syncBranchesFromServer();
+      syncFleetVehiclesFromServer();
     }
   }, []);
 
@@ -290,14 +293,14 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
   const resetDemoData = () => {
     setOrders([]);
-    setProducts(INITIAL_ADMIN_PRODUCTS);
+    setProducts([]);
     setDispatches([]);
     setUsers(INITIAL_ADMIN_USERS);
     setDiscrepancies(INITIAL_DISCREPANCIES);
     setInventoryLogs(INITIAL_INVENTORY_LOGS);
     const resetBranches = BRANCHES.map((b) => ({ ...b, isOpen: b.status !== "candidate" }));
     setBranches(resetBranches);
-    setFleetVehicles(INITIAL_FLEET_VEHICLES);
+    setFleetVehicles([]);
     if (typeof window !== "undefined") {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem("icespot_admin_demo_state_v1");
@@ -399,11 +402,22 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const syncProductsFromServer = useCallback(async () => {
     try {
       const res = await getProductsWithInventoryAction();
-      if (res.success && res.data && res.data.length > 0) {
+      if (res.success && res.data) {
         setProducts(res.data);
       }
     } catch (err) {
       console.warn("[AdminContext] Failed to sync products from server:", err);
+    }
+  }, []);
+
+  const syncFleetVehiclesFromServer = useCallback(async () => {
+    try {
+      const res = await getFleetVehiclesAction();
+      if (res.success && res.data) {
+        setFleetVehicles(res.data);
+      }
+    } catch (err) {
+      console.warn("[AdminContext] Failed to sync fleet vehicles from server:", err);
     }
   }, []);
 
@@ -1996,8 +2010,12 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     return { success: true };
   };
 
-  // 19. Vehicle Management Methods
-  const addFleetVehicle = (data: { registrationNumber: string; modelOrType: string; capacityCrates?: number }) => {
+  // 19. Vehicle Management Methods (Server-Authoritative)
+  const addFleetVehicle = async (data: {
+    registrationNumber: string;
+    modelOrType: string;
+    capacityCrates?: number;
+  }): Promise<{ success: boolean; message: string; vehicle?: FleetVehicle }> => {
     const reg = data.registrationNumber.trim().toUpperCase();
     if (!reg) {
       const msg = "Vehicle registration number cannot be blank.";
@@ -2009,21 +2027,29 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       showToast(msg, "error");
       return { success: false, message: msg };
     }
-    const newVeh: FleetVehicle = {
-      id: `veh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+
+    const res = await registerFleetVehicleAction({
       registrationNumber: reg,
-      modelOrType: data.modelOrType.trim() || "Reefer Van",
+      modelOrType: data.modelOrType.trim() || "Insulated Reefer Van",
       capacityCrates: data.capacityCrates && data.capacityCrates > 0 ? data.capacityCrates : 24,
-      status: "available",
-    };
-    const updated = [newVeh, ...fleetVehicles];
-    setFleetVehicles(updated);
-    persistState({ fleetVehicles: updated });
-    showToast(`Vehicle ${newVeh.registrationNumber} registered successfully.`, "success");
-    return { success: true, message: "Vehicle registered successfully.", vehicle: newVeh };
+    });
+
+    if (!res.success || !res.data) {
+      const msg = res.message || "Failed to register vehicle.";
+      showToast(msg, "error");
+      return { success: false, message: msg };
+    }
+
+    const createdVehicle = res.data;
+    setFleetVehicles((prev) => [createdVehicle, ...prev.filter((v) => v.id !== createdVehicle.id)]);
+    showToast(`Vehicle ${createdVehicle.registrationNumber} registered successfully.`, "success");
+    return { success: true, message: res.message, vehicle: createdVehicle };
   };
 
-  const updateFleetVehicle = (id: string, data: { registrationNumber: string; modelOrType: string; capacityCrates?: number }) => {
+  const updateFleetVehicle = async (
+    id: string,
+    data: { registrationNumber: string; modelOrType: string; capacityCrates?: number }
+  ): Promise<{ success: boolean; message: string }> => {
     const reg = data.registrationNumber.trim().toUpperCase();
     if (!reg) {
       const msg = "Vehicle registration number cannot be blank.";
@@ -2035,33 +2061,37 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       showToast(msg, "error");
       return { success: false, message: msg };
     }
-    const updated = fleetVehicles.map((v) => {
-      if (v.id !== id) return v;
-      return {
-        ...v,
-        registrationNumber: reg,
-        modelOrType: data.modelOrType.trim() || v.modelOrType,
-        capacityCrates: data.capacityCrates && data.capacityCrates > 0 ? data.capacityCrates : v.capacityCrates,
-      };
-    });
-    setFleetVehicles(updated);
-    persistState({ fleetVehicles: updated });
-    showToast(`Vehicle ${reg} details updated.`, "success");
-    return { success: true, message: "Vehicle details updated successfully." };
-  };
 
-  const deleteFleetVehicle = (id: string) => {
-    if (fleetVehicles.length <= 1) {
-      const msg = "At least one fleet vehicle must remain registered.";
+    const res = await updateFleetVehicleAction(id, {
+      registrationNumber: reg,
+      modelOrType: data.modelOrType.trim() || "Reefer Van",
+      capacityCrates: data.capacityCrates && data.capacityCrates > 0 ? data.capacityCrates : 24,
+    });
+
+    if (!res.success || !res.data) {
+      const msg = res.message || "Failed to update vehicle details.";
       showToast(msg, "error");
       return { success: false, message: msg };
     }
+
+    const updatedVehicle = res.data;
+    setFleetVehicles((prev) => prev.map((v) => (v.id === id ? updatedVehicle : v)));
+    showToast(`Vehicle ${updatedVehicle.registrationNumber} details updated.`, "success");
+    return { success: true, message: res.message };
+  };
+
+  const deleteFleetVehicle = async (id: string): Promise<{ success: boolean; message: string }> => {
     const target = fleetVehicles.find((v) => v.id === id);
-    const updated = fleetVehicles.filter((v) => v.id !== id);
-    setFleetVehicles(updated);
-    persistState({ fleetVehicles: updated });
+    const res = await deleteFleetVehicleAction(id);
+    if (!res.success) {
+      const msg = res.message || "Failed to remove vehicle.";
+      showToast(msg, "error");
+      return { success: false, message: msg };
+    }
+
+    setFleetVehicles((prev) => prev.filter((v) => v.id !== id));
     showToast(`Vehicle ${target?.registrationNumber || id} removed from registry.`, "info");
-    return { success: true, message: "Vehicle removed successfully." };
+    return { success: true, message: res.message };
   };
 
   return (
