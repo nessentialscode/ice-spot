@@ -16,10 +16,13 @@ import {
   LogOut,
   Loader2
 } from "lucide-react";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { signOutAction } from "@/lib/actions/auth";
 import { type UserProfile, getDashboardPathForRole } from "@/lib/supabase/auth-utils";
 import { useAdmin } from "@/context/AdminContext";
+
+const AUTH_CONNECTION_ERROR = "Could not reach the Ice Spot sign-in service. Check your internet connection and try again.";
 
 function LoginForm() {
   const router = useRouter();
@@ -144,11 +147,13 @@ function LoginForm() {
       });
 
       if (authError || !authData.user) {
-        setErrorMessage(
-          authError?.message === "Invalid login credentials"
-            ? "Invalid email or password. Please verify your credentials."
-            : authError?.message || "Authentication failed. Please try again."
-        );
+        let message = authError?.message || "Authentication failed. Please try again.";
+        if (isAuthRetryableFetchError(authError)) {
+          message = AUTH_CONNECTION_ERROR;
+        } else if (authError?.code === "invalid_credentials" || authError?.message === "Invalid login credentials") {
+          message = "Invalid email or password. Please verify your credentials.";
+        }
+        setErrorMessage(message);
         setIsLoading(false);
         setIsVerified(false);
         return;
@@ -209,14 +214,14 @@ function LoginForm() {
       router.push(targetDashboard);
       router.refresh();
     } catch {
-      setErrorMessage("Unable to connect to authentication server. Please check your connection.");
+      setErrorMessage(AUTH_CONNECTION_ERROR);
       setIsLoading(false);
       setIsVerified(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#FFF5F7] via-[#FDF0F3] to-[#FCE8ED] flex flex-col justify-between text-slate-800 antialiased selection:bg-rose-100 selection:text-[#BD1F49]">
+    <div className="admin-portal admin-sign-in min-h-screen flex flex-col justify-between text-slate-800 antialiased">
       {/* Top Header Bar */}
       <header className="w-full px-6 py-4 sm:px-10 flex items-center justify-between">
         <Link
@@ -241,9 +246,9 @@ function LoginForm() {
 
       {/* Center Login Card Container */}
       <main className="flex-1 flex items-center justify-center px-4 py-4 sm:py-6">
-        <div className="w-full max-w-[440px] bg-white rounded-[26px] shadow-[0_20px_50px_rgba(216,49,98,0.08)] border border-rose-100/80 overflow-hidden transition-all duration-300">
+        <div className="w-full max-w-[440px] admin-sign-in-card bg-white rounded-[26px] border overflow-hidden transition-all duration-300">
           {/* Top Rose Accent Bar */}
-          <div className="h-1.5 w-full bg-gradient-to-r from-[#FF5E89] via-[#E22F62] to-[#BD1F49]" />
+          <div className="admin-brand-stripe h-1.5 w-full" />
 
           <div className="px-6 py-7 sm:px-8 sm:py-8">
             {/* Brand Logo - Direct transparent logo without background */}
@@ -262,13 +267,13 @@ function LoginForm() {
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 text-center tracking-tight">
               Youback Icespot Factory
             </h1>
-            <p className="text-[11px] font-extrabold text-[#E22F62] text-center tracking-[0.18em] uppercase mt-1 mb-6">
+            <p className="admin-overview-kicker text-[11px] font-extrabold text-center tracking-[0.18em] uppercase mt-1 mb-6">
               STAFF &amp; ADMIN PORTAL
             </p>
 
             {/* Error Message Alert */}
             {errorMessage && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-[#BD1F49] text-xs font-medium flex items-center gap-2.5 animate-in fade-in">
+              <div role="alert" className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-[#BD1F49] text-xs font-medium flex items-center gap-2.5 animate-in fade-in">
                 <AlertCircle className="w-4 h-4 flex-shrink-0 text-[#E22F62]" />
                 <span>{errorMessage}</span>
               </div>
@@ -327,7 +332,7 @@ function LoginForm() {
                     readOnly={isLocked}
                     placeholder="admin@icespot.com"
                     autoComplete="email"
-                    className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-[#E22F62] focus:ring-4 focus:ring-[#E22F62]/10 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed disabled:border-slate-200 transition-all shadow-sm"
+                    className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-purple-700 focus:ring-4 focus:ring-purple-900/10 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed disabled:border-slate-200 transition-all shadow-sm"
                   />
                 </div>
               </div>
@@ -354,7 +359,7 @@ function LoginForm() {
                     readOnly={isLocked}
                     placeholder="••••••••••••"
                     autoComplete="current-password"
-                    className="w-full pl-10 pr-11 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-[#E22F62] focus:ring-4 focus:ring-[#E22F62]/10 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed disabled:border-slate-200 transition-all shadow-sm tracking-normal"
+                    className="w-full pl-10 pr-11 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-purple-700 focus:ring-4 focus:ring-purple-900/10 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed disabled:border-slate-200 transition-all shadow-sm tracking-normal"
                   />
                   <button
                     type="button"
@@ -376,7 +381,7 @@ function LoginForm() {
               <button
                 type="submit"
                 disabled={isLocked}
-                className="w-full !mt-5 py-3 px-4 bg-[#0F172A] hover:bg-[#1E293B] text-white text-sm font-bold rounded-xl shadow-md transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] disabled:opacity-75 disabled:cursor-not-allowed"
+                className="w-full !mt-5 py-3 px-4 admin-primary text-sm font-bold rounded-xl shadow-md transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] disabled:opacity-75 disabled:cursor-not-allowed"
               >
                 {isVerified ? (
                   <>
@@ -413,7 +418,7 @@ function LoginForm() {
 
 export default function AdminLoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#FFF5F7]" />}>
+    <Suspense fallback={<div className="admin-portal min-h-screen" />}>
       <LoginForm />
     </Suspense>
   );

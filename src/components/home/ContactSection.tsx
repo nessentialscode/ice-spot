@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Factory, MapPin, MessageCircle, Sparkles } from "lucide-react";
 import { useOrderModal } from "@/context/OrderModalContext";
 
 export default function ContactSection() {
@@ -22,7 +23,7 @@ export default function ContactSection() {
 
           <div className="contact-info-list">
             <div className="contact-info-item">
-              <div className="contact-icon" aria-hidden="true">📍</div>
+              <div className="contact-icon" aria-hidden="true"><MapPin /></div>
               <div className="contact-text">
                 <h4>Address</h4>
                 <p>Main Manufacturing Factory &amp; Central Franchise Hub, Varavoor, Wadakkanchery, Thrissur, Kerala 680585, India</p>
@@ -30,7 +31,7 @@ export default function ContactSection() {
             </div>
 
             <div className="contact-info-item">
-              <div className="contact-icon" aria-hidden="true">🏭</div>
+              <div className="contact-icon" aria-hidden="true"><Factory /></div>
               <div className="contact-text">
                 <h4>Facility Category</h4>
                 <p>Central Manufacturing Factory &bull; Franchise Headquarters &bull; Artisanal Production</p>
@@ -38,10 +39,10 @@ export default function ContactSection() {
             </div>
 
             <div className="contact-info-item">
-              <div className="contact-icon" aria-hidden="true">✨</div>
+              <div className="contact-icon" aria-hidden="true"><Sparkles /></div>
               <div className="contact-text">
                 <h4>Key Highlights</h4>
-                <p>Central Production Hub &bull; 10 Real Fruit Sticks &bull; Franchise Operations</p>
+                <p>Central Production Hub &bull; Milk Candy &amp; Water Candy &bull; Franchise Operations</p>
               </div>
             </div>
           </div>
@@ -51,7 +52,7 @@ export default function ContactSection() {
               className="btn-whatsapp open-order-modal"
               onClick={() => openOrderModal("Ice Spot Varavoor Factory Inquiry")}
             >
-              💬 Inquire on WhatsApp
+              <MessageCircle size={18} aria-hidden="true" /> Inquire on WhatsApp
             </button>
             <a
               href="https://maps.google.com/?q=Varavoor+Thrissur+Kerala"

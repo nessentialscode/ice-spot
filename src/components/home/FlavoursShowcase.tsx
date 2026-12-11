@@ -2,15 +2,35 @@
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import Image from "next/image";
-import { FLAVOURS } from "@/lib/data/flavours";
+import { MENU_CATEGORIES, MENU_PRODUCTS, type MenuCategory, type MenuProduct } from "@/lib/data/menu-products";
 import { useOrderModal } from "@/context/OrderModalContext";
 
 export default function FlavoursShowcase() {
+  const [category, setCategory] = useState<MenuCategory>("Milk Candy");
+  const products = MENU_PRODUCTS.filter((product) => product.category === category);
+  return (
+    <section className="flavours-showcase-section menu-showcase" id="flavours">
+      <header className="showcase-header">
+        <h2 className="showcase-title">Flavours</h2>
+        <p className="showcase-subtitle">Swipe or use the arrows to explore the menu.</p>
+        <div className="menu-category-switch" role="group" aria-label="Candy category">
+          {MENU_CATEGORIES.map((option) => (
+            <button key={option} type="button" aria-pressed={option === category} onClick={() => setCategory(option)}>
+              {option}
+            </button>
+          ))}
+        </div>
+      </header>
+      <MenuCarousel key={category} products={products} />
+    </section>
+  );
+}
+
+function MenuCarousel({ products }: { products: MenuProduct[] }) {
   const { openOrderModal } = useOrderModal();
   const [activeIdx, setActiveIdx] = useState(2); // Start at Alphonso Mango (index 2)
 
   const viewportRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<(HTMLDivElement | null)[]>([]);
 
   // Physics animation state refs
@@ -28,17 +48,17 @@ export default function FlavoursShowcase() {
 
   const getMetrics = useCallback(() => {
     if (typeof window === "undefined") {
-      return { spacingX: 210, apexY: 42, angleStep: 9.4, curveDrop: 15, maxVisibleU: 4.4, itemWidth: 145, itemHeight: 345 };
+      return { spacingX: 230, apexY: 40, angleStep: 9.4, curveDrop: 14, maxVisibleU: 4.1, itemWidth: 190, itemHeight: 385 };
     }
     const w = window.innerWidth;
     if (w <= 480) {
-      return { spacingX: 110, apexY: 25, angleStep: 13.0, curveDrop: 24, maxVisibleU: 2.8, itemWidth: 100, itemHeight: 250 };
+      return { spacingX: 121, apexY: 24, angleStep: 12, curveDrop: 21, maxVisibleU: 2.4, itemWidth: 116, itemHeight: 270 };
     } else if (w <= 768) {
-      return { spacingX: 140, apexY: 30, angleStep: 11.5, curveDrop: 20, maxVisibleU: 3.3, itemWidth: 115, itemHeight: 285 };
+      return { spacingX: 155, apexY: 28, angleStep: 11.5, curveDrop: 19, maxVisibleU: 3.1, itemWidth: 140, itemHeight: 310 };
     } else if (w <= 1024) {
-      return { spacingX: 175, apexY: 36, angleStep: 10.2, curveDrop: 17, maxVisibleU: 3.8, itemWidth: 130, itemHeight: 315 };
+      return { spacingX: 190, apexY: 32, angleStep: 10.2, curveDrop: 16, maxVisibleU: 3.6, itemWidth: 165, itemHeight: 350 };
     } else {
-      return { spacingX: 210, apexY: 42, angleStep: 9.4, curveDrop: 15, maxVisibleU: 4.4, itemWidth: 145, itemHeight: 345 };
+      return { spacingX: 230, apexY: 40, angleStep: 9.4, curveDrop: 14, maxVisibleU: 4.1, itemWidth: 190, itemHeight: 385 };
     }
   }, []);
 
@@ -78,9 +98,9 @@ export default function FlavoursShowcase() {
       item.style.transform = `translate3d(calc(-50% + ${x.toFixed(1)}px), ${y.toFixed(1)}px, 0) rotate(${rotation.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
     });
 
-    const roundedIdx = Math.max(0, Math.min(FLAVOURS.length - 1, Math.round(current)));
+    const roundedIdx = Math.max(0, Math.min(products.length - 1, Math.round(current)));
     setActiveIdx((prev) => (prev !== roundedIdx ? roundedIdx : prev));
-  }, [getMetrics]);
+  }, [getMetrics, products.length]);
 
   const animate = useCallback(() => {
     const diff = targetPosRef.current - currentPosRef.current;
@@ -103,10 +123,10 @@ export default function FlavoursShowcase() {
 
   const goToIndex = useCallback(
     (idx: number) => {
-      targetPosRef.current = Math.max(0, Math.min(FLAVOURS.length - 1, idx));
+      targetPosRef.current = Math.max(0, Math.min(products.length - 1, idx));
       startAnimation();
     },
-    [startAnimation]
+    [products.length, startAnimation]
   );
 
   useEffect(() => {
@@ -135,7 +155,7 @@ export default function FlavoursShowcase() {
     if (!viewport) return;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0 && e.pointerType === "mouse") return;
+      if (!e.isPrimary || e.button !== 0) return;
       isDraggingRef.current = true;
       hasMovedRef.current = false;
       startXRef.current = e.clientX;
@@ -145,10 +165,6 @@ export default function FlavoursShowcase() {
       lastTimeRef.current = performance.now();
       velocityXRef.current = 0;
 
-      viewport.classList.add("is-dragging");
-      try {
-        viewport.setPointerCapture(e.pointerId);
-      } catch (_) {}
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -156,8 +172,11 @@ export default function FlavoursShowcase() {
       const dx = e.clientX - startXRef.current;
       const dy = e.clientY - startYRef.current;
 
-      if (!hasMovedRef.current && Math.hypot(dx, dy) > 6) {
+      if (!hasMovedRef.current) {
+        if (Math.abs(dx) < 6 || Math.abs(dx) <= Math.abs(dy)) return;
         hasMovedRef.current = true;
+        viewport.classList.add("is-dragging");
+        viewport.setPointerCapture(e.pointerId);
       }
 
       const now = performance.now();
@@ -168,7 +187,7 @@ export default function FlavoursShowcase() {
 
       const metrics = getMetrics();
       const deltaIndex = -dx / metrics.spacingX;
-      targetPosRef.current = Math.max(-0.4, Math.min(FLAVOURS.length - 0.6, startPosRef.current + deltaIndex));
+      targetPosRef.current = Math.max(-0.4, Math.min(products.length - 0.6, startPosRef.current + deltaIndex));
       startAnimation();
     };
 
@@ -177,9 +196,7 @@ export default function FlavoursShowcase() {
       isDraggingRef.current = false;
       viewport.classList.remove("is-dragging");
 
-      try {
-        viewport.releasePointerCapture(e.pointerId);
-      } catch (_) {}
+      if (viewport.hasPointerCapture(e.pointerId)) viewport.releasePointerCapture(e.pointerId);
 
       if (hasMovedRef.current) {
         let flickOffset = 0;
@@ -187,7 +204,7 @@ export default function FlavoursShowcase() {
           flickOffset = -velocityXRef.current * 0.45;
         }
         let nextTarget = Math.round(targetPosRef.current + flickOffset);
-        targetPosRef.current = Math.max(0, Math.min(FLAVOURS.length - 1, nextTarget));
+        targetPosRef.current = Math.max(0, Math.min(products.length - 1, nextTarget));
         startAnimation();
       }
     };
@@ -203,25 +220,25 @@ export default function FlavoursShowcase() {
       viewport.removeEventListener("pointerup", onPointerUp);
       viewport.removeEventListener("pointercancel", onPointerUp);
     };
-  }, [getMetrics, startAnimation]);
+  }, [getMetrics, products.length, startAnimation]);
 
-  const currentFlavour = FLAVOURS[activeIdx] || FLAVOURS[0];
+  const currentFlavour = products[activeIdx] || products[0];
 
   return (
-    <section className="flavours-showcase-section" id="flavours">
-      <div className="showcase-header">
-        <span className="showcase-badge">Signature Ice Creams</span>
-        <h2 className="showcase-title">Flavours</h2>
-        <p className="showcase-subtitle">
-          Discover your next favourite &bull; Horizontally curved showcase of 10 handcrafted sticks
-        </p>
-      </div>
-
+    <>
       {/* Semicircular Curved Showcase Stage */}
       <div
         className="semicircle-stage"
         id="semicircleStage"
-        aria-label="Semicircular curved horizontal scrolling showcase of Icespot ice creams"
+        aria-label="IceSpot flavour carousel"
+        role="region"
+        onKeyDown={(event) => {
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            const step = event.key === "ArrowLeft" ? -1 : 1;
+            goToIndex(Math.round(targetPosRef.current) + step);
+          }
+        }}
       >
         {/* Navigation Controls: Left & Right Glassmorphic Arrows */}
         <button
@@ -230,7 +247,7 @@ export default function FlavoursShowcase() {
           aria-label="Previous flavour"
           title="Previous flavour"
           disabled={activeIdx <= 0}
-          onClick={() => goToIndex(activeIdx - 1)}
+          onClick={() => goToIndex(Math.round(targetPosRef.current) - 1)}
         >
           <svg
             viewBox="0 0 24 24"
@@ -247,12 +264,12 @@ export default function FlavoursShowcase() {
         </button>
 
         <button
-          className={`showcase-nav-arrow arrow-next ${activeIdx >= FLAVOURS.length - 1 ? "is-disabled" : ""}`}
+          className={`showcase-nav-arrow arrow-next ${activeIdx >= products.length - 1 ? "is-disabled" : ""}`}
           id="showcaseNextBtn"
           aria-label="Next flavour"
           title="Next flavour"
-          disabled={activeIdx >= FLAVOURS.length - 1}
-          onClick={() => goToIndex(activeIdx + 1)}
+          disabled={activeIdx >= products.length - 1}
+          onClick={() => goToIndex(Math.round(targetPosRef.current) + 1)}
         >
           <svg
             viewBox="0 0 24 24"
@@ -270,8 +287,8 @@ export default function FlavoursShowcase() {
 
         {/* Viewport & Semicircular Track */}
         <div className="semicircle-viewport" id="semicircleViewport" ref={viewportRef}>
-          <div className="semicircle-track" id="semicircleTrack" ref={trackRef}>
-            {FLAVOURS.map((flavour, idx) => {
+          <div className="semicircle-track" id="semicircleTrack">
+            {products.map((flavour, idx) => {
               const isCenter = idx === activeIdx;
               return (
                 <div
@@ -283,17 +300,16 @@ export default function FlavoursShowcase() {
                   id={`showcase-item-${idx}`}
                   data-index={idx}
                   data-flavor={flavour.name}
-                  data-tagline={flavour.tagline}
                   data-color={flavour.color}
-                  data-glow={flavour.glow}
                   data-category={flavour.category}
                   style={{
                     ["--flv-color" as string]: flavour.color,
-                    ["--flv-glow" as string]: flavour.glow,
+                    ["--flv-glow" as string]: `${flavour.color}88`,
                   }}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${flavour.name}: ${flavour.tagline}`}
+                  aria-label={flavour.name}
+                  aria-current={isCenter ? "true" : undefined}
                   onClick={() => {
                     if (!hasMovedRef.current) {
                       if (isCenter) {
@@ -317,17 +333,17 @@ export default function FlavoursShowcase() {
                   <div className="showcase-card">
                     <div className="showcase-img-wrap">
                       <Image
-                        src={flavour.showcaseImg}
+                        src={flavour.image}
                         alt={`${flavour.name} packaged ice cream`}
                         className="showcase-product-img"
-                        width={260}
-                        height={380}
+                        width={298}
+                        height={560}
                         draggable={false}
-                        priority={idx < 4}
+                        priority={isCenter}
                       />
                     </div>
                     <div className="showcase-label-chip">
-                      {isCenter ? `${flavour.name} • Click to Inquire ✨` : flavour.name}
+                      {flavour.name}
                     </div>
                   </div>
                 </div>
@@ -354,7 +370,7 @@ export default function FlavoursShowcase() {
           {currentFlavour.name}
         </h3>
         <p className="hub-description" id="hubDescText">
-          {currentFlavour.tagline}
+          ₹{currentFlavour.price}
         </p>
         <div className="hub-footer">
           <button
@@ -367,21 +383,15 @@ export default function FlavoursShowcase() {
         </div>
       </div>
 
-      {/* Interactive Dots Pagination */}
-      <div className="showcase-dots" id="showcaseDots" role="tablist" aria-label="Flavour carousel pagination">
-        {FLAVOURS.map((f, idx) => (
-          <button
-            key={f.id}
-            className={`showcase-dot-btn ${idx === activeIdx ? "active" : ""}`}
-            data-index={idx}
-            role="tab"
-            aria-selected={idx === activeIdx}
-            aria-label={`Go to ${f.name}`}
-            title={f.name}
-            onClick={() => goToIndex(idx)}
-          />
-        ))}
+      <div className="menu-product-picker">
+        <label htmlFor="menu-flavour-picker">Find a flavour</label>
+        <select id="menu-flavour-picker" value={activeIdx} onChange={(event) => goToIndex(Number(event.target.value))}>
+          {products.map((product, index) => (
+            <option key={product.id} value={index}>{product.name}</option>
+          ))}
+        </select>
+        <span>{activeIdx + 1} / {products.length}</span>
       </div>
-    </section>
+    </>
   );
 }

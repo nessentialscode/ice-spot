@@ -344,7 +344,7 @@ export function OrderReviewQueue() {
                         )}
                       </div>
                       <p className="text-xs text-slate-400 font-medium mt-1">
-                        Order #{order.orderNumber} &bull; {totalCrates} Crates (
+                        Order #{order.orderNumber} &bull; {totalCrates} Boxes (
                         {totalCrates * 10} sticks)
                       </p>
                       <p className="text-[11px] text-slate-500 font-medium mt-0.5">

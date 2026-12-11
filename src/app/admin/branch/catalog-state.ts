@@ -2,6 +2,7 @@ import type { AdminProduct } from "@/types/admin";
 
 export type BranchCatalogStatus =
   | "ready"
+  | "unassigned"
   | "no_active_products"
   | "load_error";
 
@@ -10,8 +11,9 @@ export interface DbProductRow {
   sku: string;
   name: string;
   description: string | null;
+  unit: string | null;
+  selling_price: number | null;
   is_active: boolean;
-  selling_price?: number | null;
 }
 
 export interface DbQueryErrorLike {
@@ -24,40 +26,54 @@ export interface BranchCatalogResolution {
   products: AdminProduct[];
 }
 
+/**
+ * Resolves the branch-specific product catalog state from authoritative DB rows.
+ * Always fails closed on missing branch context, missing assignment data, or any
+ * database/query error (including 42P01), without exposing technical error text.
+ */
 export function resolveBranchCatalogState(params: {
   dbProducts: DbProductRow[] | null;
   productsError: DbQueryErrorLike | null;
   branchId?: string | null;
+  assignedProductIds: string[] | null;
+  assignmentsError: DbQueryErrorLike | null;
 }): BranchCatalogResolution {
-  const { dbProducts, productsError, branchId } = params;
+  const { dbProducts, productsError, branchId, assignedProductIds, assignmentsError } = params;
 
-  if (productsError || !branchId || !dbProducts) {
+  if (productsError || assignmentsError || !branchId || !assignedProductIds) {
     return {
       status: "load_error",
       products: [],
     };
   }
 
-  const activeProducts = dbProducts.filter((product) => product.is_active);
-  if (activeProducts.length === 0) {
+  if (!dbProducts || dbProducts.length === 0) {
     return {
       status: "no_active_products",
       products: [],
     };
   }
 
-  const products: AdminProduct[] = activeProducts.map((p) => ({
+  const assignedSet = new Set(assignedProductIds);
+  const filteredDbProducts = dbProducts.filter((p) => assignedSet.has(p.id));
+  if (filteredDbProducts.length === 0) {
+    return {
+      status: "unassigned",
+      products: [],
+    };
+  }
+
+  const products: AdminProduct[] = filteredDbProducts.map((p) => ({
     id: p.id,
     name: p.name,
     sku: p.sku,
     category: p.description || "Fruit Ice Stick",
-    packType: "Box of 10 Sticks (1 Crate)",
+    packType: "Box of 10 Sticks",
     unitsPerPack: 10,
     imageUrl: "/assets/sticks/stick_strawberry.png",
     color: "#D83162",
     isAvailable: true,
     isActive: p.is_active,
-    sellingPrice: p.selling_price ?? null,
     currentStock: 0,
     reservedStock: 0,
     minStockAlert: 100,

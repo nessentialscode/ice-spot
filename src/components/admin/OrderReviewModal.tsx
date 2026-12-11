@@ -432,7 +432,7 @@ export function OrderReviewModal({
                 Order Items ({order.items.length} Product Lines)
               </h3>
               <span className="text-xs font-bold text-slate-700">
-                Total: {totalRequestedCrates} Crates ({totalRequestedCrates * 10} Sticks)
+                Total: {totalRequestedCrates} Boxes ({totalRequestedCrates * 10} Sticks)
               </span>
             </div>
 
@@ -443,7 +443,7 @@ export function OrderReviewModal({
                     <th className="py-2.5 px-3">Flavour SKU</th>
                     <th className="py-2.5 px-3 text-right">Requested</th>
                     {actionMode === "approve" && (
-                      <th className="py-2.5 px-3 text-right w-28">Approve Crates</th>
+                      <th className="py-2.5 px-3 text-right w-28">Approve Boxes</th>
                     )}
                   </tr>
                 </thead>
@@ -461,7 +461,7 @@ export function OrderReviewModal({
                         </td>
                         <td className="py-2.5 px-3 text-right font-medium text-slate-700">
                           <span className="font-bold text-slate-900">{it.requestedPacks}</span>{" "}
-                          crates
+                          boxes
                           <span className="block text-[10px] text-slate-400">
                             {it.requestedPacks * 10} sticks
                           </span>
@@ -502,7 +502,7 @@ export function OrderReviewModal({
                 </h4>
               </div>
               <p className="text-xs text-emerald-800">
-                Approving this order will allocate <strong>{totalApprovedCrates} crates</strong>{" "}
+                Approving this order will allocate <strong>{totalApprovedCrates} boxes</strong>{" "}
                 ({totalApprovedCrates * 10} sticks) from Varavoor factory stock and confirm order approval.
               </p>
               <div>
@@ -541,7 +541,7 @@ export function OrderReviewModal({
                   rows={3}
                   value={correctionFeedback}
                   onChange={(e) => setCorrectionFeedback(e.target.value)}
-                  placeholder="Specify why correction is needed (e.g. Malabar Mango crate quota exceeded; please reduce by 5 crates)..."
+                  placeholder="Specify why correction is needed (e.g. Malabar Mango box quota exceeded; please reduce by 5 boxes)..."
                   disabled={isSubmitting}
                   className="w-full p-2.5 text-xs border border-amber-300 rounded-lg bg-white focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
                 />

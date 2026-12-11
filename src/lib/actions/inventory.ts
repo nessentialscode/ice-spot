@@ -7,6 +7,7 @@ import {
   validateSuperAdminAction,
 } from "@/lib/supabase/server-auth";
 import { AdminProduct } from "@/types/admin";
+import { parseFactoryImport } from "@/lib/factoryInventoryImport";
 
 export interface ActionResult<T = any> {
   success: boolean;
@@ -159,7 +160,7 @@ export async function createProductAction(
     if (typeof price !== "number" || !Number.isFinite(price) || price < 0.01 || price > 99999999.99) {
       return {
         success: false,
-        message: "Enter a valid wholesale price per crate.",
+        message: "Enter a valid wholesale price per box.",
         error: "VALIDATION_ERROR",
       };
     }
@@ -231,6 +232,42 @@ export async function createProductAction(
       message: err.message || "Failed to create product.",
       error: "SERVER_ERROR",
     };
+  }
+}
+
+export async function importFactoryProductsAction(sheet: unknown): Promise<ActionResult<{ count: number }>> {
+  try {
+    const auth = await validateSuperAdminAction();
+    if (!auth.isAuthorized) {
+      return { success: false, message: "Super Admin privileges required to import products.", error: "FORBIDDEN" };
+    }
+    const { rows, errors } = parseFactoryImport(sheet);
+    if (errors.length) return { success: false, message: errors[0], error: "VALIDATION_ERROR" };
+
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase.rpc("rpc_import_factory_products", {
+      p_rows: rows.map(([name, sku, category, packaging, price, units, stock, lowAlert]) => ({
+        name, sku, category, packaging, price, units_per_crate: units, stock, low_alert: lowAlert,
+      })),
+    });
+    if (error) {
+      const message = error.code === "23505" || error.code === "22023"
+        ? error.message
+        : error.code === "PGRST202"
+          ? "The inventory import database update has not been applied yet."
+          : "The import failed. No new products were saved.";
+      return { success: false, message, error: error.code };
+    }
+    if (data !== rows.length) {
+      return { success: false, message: "Could not verify the import result. Reload inventory before retrying.", error: "UNEXPECTED_RESPONSE" };
+    }
+
+    for (const path of ["/admin/super-admin", "/admin/branch", "/flavours"]) {
+      try { revalidatePath(path); } catch { /* Committed rows remain available on reload. */ }
+    }
+    return { success: true, message: `Imported ${data} product${data === 1 ? "" : "s"}.`, data: { count: data } };
+  } catch {
+    return { success: false, message: "Could not verify the import result. Reload inventory before retrying.", error: "SERVER_ERROR" };
   }
 }
 
@@ -321,11 +358,18 @@ export async function getProductsWithInventoryAction(): Promise<ActionResult<Adm
     }
 
     const supabase = await createServerSupabaseClient();
-    const [productsRes, inventoryRes] = await Promise.all([
-      supabase
-        .from("products")
+    const fetchProducts = async () => {
+      const withMetadata = await supabase.from("products")
+        .select("id, sku, name, description, unit, selling_price, display_order, is_active, category, low_stock_alert")
+        .order("display_order", { ascending: true });
+      if (withMetadata.error?.code !== "42703" && withMetadata.error?.code !== "PGRST204") return withMetadata;
+      const legacy = await supabase.from("products")
         .select("id, sku, name, description, unit, selling_price, display_order, is_active")
-        .order("display_order", { ascending: true }),
+        .order("display_order", { ascending: true });
+      return { ...legacy, data: legacy.data?.map((product) => ({ ...product, category: null, low_stock_alert: null })) ?? null };
+    };
+    const [productsRes, inventoryRes] = await Promise.all([
+      fetchProducts(),
       supabase
         .from("inventory")
         .select("product_id, quantity, reserved_quantity")
@@ -356,8 +400,10 @@ export async function getProductsWithInventoryAction(): Promise<ActionResult<Adm
         id: p.id,
         name: p.name,
         sku: p.sku,
-        category: p.description || "Fruit Ice Stick",
-        packType: "Box of 10 Sticks (1 Crate)",
+        category: p.category || p.description || "Fruit Ice Stick",
+        packType: p.unit && p.unit !== "pack"
+          ? p.unit.replace(/\s*\((?:1|standard) crate\)/gi, "").replace(/\bcrates\b/gi, "Boxes").replace(/\bcrate\b/gi, "Box")
+          : "Box of 10 Sticks",
         unitsPerPack: 10,
         imageUrl: "/assets/sticks/stick_strawberry.png",
         color: "#D83162",
@@ -365,7 +411,8 @@ export async function getProductsWithInventoryAction(): Promise<ActionResult<Adm
         isActive: p.is_active,
         currentStock: (inv?.quantity ?? 0) * 10,
         reservedStock: (inv?.reserved ?? 0) * 10,
-        minStockAlert: 100,
+        minStockAlert: p.low_stock_alert ?? 100,
+        sellingPrice: p.selling_price == null ? null : Number(p.selling_price),
       };
     });
 

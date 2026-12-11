@@ -182,6 +182,7 @@ interface AdminContextType {
   branches: (Branch & { isOpen: boolean })[];
   toggleBranchOpenStatus: (branchId: string) => Promise<{ success: boolean; message?: string }> | void;
   setAllBranchesOpenStatus: (isOpen: boolean) => Promise<{ success: boolean; message?: string }> | void;
+  refreshFactoryInventory: () => Promise<boolean>;
   addProduct: (product: Omit<AdminProduct, "id"> & { id?: string }) => Promise<{ success: boolean; id?: string; message?: string }>;
   toggleProductActive: (productId: string) => void;
   saveProduct: (product: AdminProduct) => void;
@@ -403,9 +404,11 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       if (res.success && res.data) {
         setProducts(res.data);
       }
+      return Boolean(res.success && res.data);
     } catch (err) {
       console.warn("[AdminContext] Failed to sync products from server:", err);
     }
+    return false;
   }, []);
 
   const syncFleetVehiclesFromServer = useCallback(async () => {
@@ -550,7 +553,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           status: "submitted",
           actorName: "Branch Admin",
           actorRole: "Branch Admin",
-          note: `Submitted weekly order to ${destinationFactory} with ${data.items.length} product lines (${totalCrates} crates / ${totalUnitsRequested} sticks)`
+          note: `Submitted weekly order to ${destinationFactory} with ${data.items.length} product lines (${totalCrates} boxes / ${totalUnitsRequested} sticks)`
         }
       ]
     };
@@ -1067,7 +1070,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
             status: "submitted" as OrderStatus,
             actorName: "Branch Admin",
             actorRole: "Branch Admin",
-            note: `Order corrected and resubmitted to Varavoor Factory (${totalCrates} crates)`,
+            note: `Order corrected and resubmitted to Varavoor Factory (${totalCrates} boxes)`,
           },
         ],
       };
@@ -1524,7 +1527,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         reportedAt: timestamp,
         discrepancyType: "missing",
         status: "open",
-        notes: notes || failureReason || "Shortage / returned crates recorded during delivery handover",
+        notes: notes || failureReason || "Shortage / returned boxes recorded during delivery handover",
         missingItems: itemsWithShortage.map((it) => {
           const prod = products.find((p) => p.id === it.productId);
           return {
@@ -2154,6 +2157,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         toggleBranchOpenStatus,
         setAllBranchesOpenStatus,
         addProduct,
+        refreshFactoryInventory: syncProductsFromServer,
         toast,
         showToast,
         submitOrder,

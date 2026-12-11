@@ -3,9 +3,11 @@
 import React, { useState } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { DeliveredOrdersSection } from "@/components/admin/DeliveredOrdersSection";
+import { TallyAccounts } from "@/components/admin/TallyAccounts";
 import { OrderReviewQueue } from "@/components/admin/OrderReviewQueue";
 import { BranchOperationsSection } from "@/components/admin/BranchOperationsSection";
 import { AddFlavourModal } from "@/components/admin/AddFlavourModal";
+import { FactoryImportDialog } from "@/components/admin/FactoryImportDialog";
 import { PrintablePackingSlip } from "@/components/admin/PrintablePackingSlip";
 import { OrderDetailModal } from "@/components/admin/OrderDetailModal";
 import { InvoiceModal } from "@/components/admin/InvoiceModal";
@@ -19,6 +21,7 @@ import { ReceiveShipmentModal } from "@/components/admin/ReceiveShipmentModal";
 import {
   Boxes,
   Plus,
+  FileUp,
   Minus,
   Store,
   ClipboardList,
@@ -51,6 +54,7 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
     toggleBranchOpenStatus,
     setAllBranchesOpenStatus,
     addProduct,
+    refreshFactoryInventory,
     toggleProductActive,
     adjustInventory,
     showToast
@@ -60,6 +64,7 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
   const [activeSection, setActiveSection] = useState<string>("DASHBOARD");
 
   const [isAddFlavourModalOpen, setIsAddFlavourModalOpen] = useState(false);
+  const [isFactoryImportOpen, setIsFactoryImportOpen] = useState(false);
   const [selectedDispatchForPrint, setSelectedDispatchForPrint] = useState<DispatchBatch | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<AdminOrder | null>(null);
   const [receivingOrder, setReceivingOrder] = useState<{ order: AdminOrder; dispatch?: DispatchBatch } | null>(null);
@@ -143,14 +148,14 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
   const handleStockIncrement = async (productId: string, productName: string) => {
     const res = await adjustInventory(productId, 100, "Production Output");
     if (!res || res.success) {
-      showToast(`Added +10 crates (+100 sticks) to ${productName}`, "success");
+      showToast(`Added +10 boxes (+100 sticks) to ${productName}`, "success");
     }
   };
 
   const handleStockDecrement = async (productId: string, productName: string) => {
     const res = await adjustInventory(productId, -100, "Manual Correction");
     if (!res || res.success) {
-      showToast(`Deducted 10 crates (100 sticks) from ${productName}`, "info");
+      showToast(`Deducted 10 boxes (100 sticks) from ${productName}`, "info");
     }
   };
 
@@ -271,7 +276,7 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                 </span>
                 <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-baseline gap-2">
                   <span>{totalStockCrates}</span>
-                  <span className="text-xs font-bold text-slate-500">Crates</span>
+                  <span className="text-xs font-bold text-slate-500">Boxes</span>
                 </span>
                 <span className="text-xs text-slate-600 font-medium mt-1 block">
                   {totalStockSticks} sticks in Varavoor cold storage
@@ -343,6 +348,8 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
       )}
 
       {/* 4. FACTORY INVENTORY SECTION */}
+      {activeSection === "TALLY ACCOUNTS" && <TallyAccounts />}
+
       {activeSection === "DELIVERED ORDERS" && (
         <DeliveredOrdersSection groupByBranch />
       )}
@@ -359,12 +366,12 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                   FACTORY HANDCRAFTED FLAVOUR INVENTORY
                 </h2>
                 <p className="text-xs text-slate-400 font-medium mt-0.5">
-                  Varavoor central cold storage reserve stocks for signature handcrafted flavours (1 Crate = 10 Sticks)
+                  Varavoor central cold storage reserve stocks for signature handcrafted flavours (1 Box = 10 Sticks)
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <div className="text-xs font-bold text-slate-500 hidden sm:block">
                 {products.length} Flavour SKUs Monitored
               </div>
@@ -377,6 +384,14 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>Add Flavour</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFactoryImportOpen(true)}
+                className="flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-bold text-[#9D163D] hover:bg-rose-100"
+              >
+                <FileUp className="h-4 w-4" />
+                <span>Import File</span>
               </button>
             </div>
           </div>
@@ -403,7 +418,12 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                     </div>
 
                     <p className="text-xs text-slate-500 font-medium mt-1">
-                      Stock: <strong className="text-slate-900">{crateCount} Crates</strong> ({prod.currentStock} sticks) &bull; SKU: {prod.sku}
+                      Stock: <strong className="text-slate-900">{crateCount} Boxes</strong> ({prod.currentStock} sticks) &bull; SKU: {prod.sku}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-600">
+                      {prod.packType} ({prod.unitsPerPack} units/box)
+                      {prod.sellingPrice != null && <> &bull; ₹{prod.sellingPrice.toFixed(2)}/box</>}
+                      {" • "}Low stock at {prod.minStockAlert} sticks
                     </p>
                   </div>
 
@@ -440,7 +460,7 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                       <button
                         onClick={() => handleStockDecrement(prod.id, prod.name)}
                         type="button"
-                        title="Deduct 10 Crates (100 Sticks)"
+                        title="Deduct 10 Boxes (100 Sticks)"
                         className="w-8 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
                       >
                         <Minus className="w-3.5 h-3.5" />
@@ -448,7 +468,7 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                       <button
                         onClick={() => handleStockIncrement(prod.id, prod.name)}
                         type="button"
-                        title="Add +10 Crates (+100 Sticks)"
+                        title="Add +10 Boxes (+100 Sticks)"
                         className="w-8 h-8 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#BD1F49] flex items-center justify-center transition-colors cursor-pointer font-bold"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -580,7 +600,7 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
 
                       <div className="mt-3 flex items-center justify-between text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-100 flex-wrap gap-2">
                         <span>Manifest: <strong>#{dispatch.manifestNumber}</strong></span>
-                        <span>Cargo: <strong>{crateCount} Crates</strong> ({dispatch.totalUnits} sticks)</span>
+                        <span>Cargo: <strong>{crateCount} Boxes</strong> ({dispatch.totalUnits} sticks)</span>
                         <span>Date: <strong>{dispatch.dispatchDate}</strong></span>
                       </div>
 
@@ -625,7 +645,7 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
                                       <span>{stop.branchName}</span>
                                     </div>
                                     <p className="text-[10px] text-slate-500 ml-6 mt-0.5">
-                                      {stop.orderNumber} &bull; {stopCrates} Crates ({stopCrates * 10} sticks)
+                                      {stop.orderNumber} &bull; {stopCrates} Boxes ({stopCrates * 10} sticks)
                                     </p>
                                   </div>
 
@@ -748,6 +768,11 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
             onDispatchCreated={() => setActiveSection("VEHICLE STATUS")}
           />
         </div>
+      )}
+
+      {isFactoryImportOpen && (
+        <FactoryImportDialog existingSkus={products.map(({ sku }) => sku)}
+          onClose={() => setIsFactoryImportOpen(false)} onImported={refreshFactoryInventory} />
       )}
 
       {/* Add Flavour Modal */}

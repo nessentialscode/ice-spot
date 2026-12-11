@@ -983,7 +983,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
           const prod = activeBranchOrderProducts.find(p => p.productId === it.productId);
           const unitsPerPack = 10;
           const crStr = formatCrateEquiv(it.returnedSticks, unitsPerPack);
-          return `${prod?.productName || it.productId}: ${it.returnedSticks} stick(s) returned (${crStr} crates)`;
+          return `${prod?.productName || it.productId}: ${it.returnedSticks} stick(s) returned (${crStr} boxes)`;
         }).join("; ")}`
         : "Handover verified frozen at -18.4°C";
 
@@ -1512,7 +1512,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                         <Boxes className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
                         <div className="text-[11px] text-slate-700">
                           <span className="text-slate-500">Loaded: </span>
-                          <strong className="font-extrabold text-slate-900">{cratesCount} Crates</strong> ({sticksCount} Sticks)
+                          <strong className="font-extrabold text-slate-900">{cratesCount} Boxes</strong> ({sticksCount} Sticks)
                         </div>
                       </div>
                     </div>
@@ -1573,7 +1573,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
               <div className="flex items-center gap-2 text-slate-500 font-medium">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
                 <span className="truncate">
-                  Active: <strong>{activeDispatch?.manifestNumber || "Trip"}</strong> &bull; {activeDispatch?.vehicleNumber || "Vehicle"} &bull; {activeDispatch?.departureTime || "Scheduled"} &bull; <strong className="text-slate-900">{totalCrates} Crates</strong> ({totalCrates * 10} sticks)
+                  Active: <strong>{activeDispatch?.manifestNumber || "Trip"}</strong> &bull; {activeDispatch?.vehicleNumber || "Vehicle"} &bull; {activeDispatch?.departureTime || "Scheduled"} &bull; <strong className="text-slate-900">{totalCrates} Boxes</strong> ({totalCrates * 10} sticks)
                 </span>
               </div>
 
@@ -1760,7 +1760,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                         <div className="mt-3 flex items-center justify-between text-[11px] bg-white/80 p-2 rounded-xl border border-slate-100">
                           <span className="text-slate-500">Allocated Cargo:</span>
                           <strong className="text-slate-900 font-extrabold">
-                            {stopCrates} Crates ({stopSticks} sticks)
+                            {stopCrates} Boxes ({stopSticks} sticks)
                           </strong>
                         </div>
                       </div>
@@ -1831,7 +1831,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                     </span>
                   </div>
                   <p className="text-[11px] sm:text-xs text-slate-400 font-medium mt-0.5 truncate">
-                    Complete product manifest, crate counts, and cold-chain temperature verification for {activeBranch.name}
+                    Complete product manifest, box counts, and cold-chain temperature verification for {activeBranch.name}
                   </p>
                 </div>
               </div>
@@ -1890,7 +1890,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                 </span>
                 <span>&bull;</span>
                 <span className="font-bold text-slate-900">
-                  {activeBranchOrderProducts.reduce((sum, item) => sum + getItemCrates(item), 0)} Total Crates ({activeBranchOrderProducts.reduce((sum, item) => sum + getItemSticks(item), 0)} sticks)
+                  {activeBranchOrderProducts.reduce((sum, item) => sum + getItemCrates(item), 0)} Total Boxes ({activeBranchOrderProducts.reduce((sum, item) => sum + getItemSticks(item), 0)} sticks)
                 </span>
               </div>
             </div>
@@ -1952,14 +1952,14 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                                 </span>
                               </div>
                               <div className="mt-0.5 text-[10px] text-slate-400">
-                                {item.packType || "Crate"} &bull; {unitsPerPack} sticks/crate
+                                {item.packType || "Box"} &bull; {unitsPerPack} sticks/box
                               </div>
                             </td>
 
                             {/* Assigned Quantity Column */}
                             <td className="py-3 px-3 text-center">
                               <span className="inline-block font-extrabold text-[#BD1F49] bg-rose-50 px-2 py-1 rounded border border-rose-100 text-xs">
-                                {assignedCrates} <span className="font-medium text-[10px]">crates</span>
+                                {assignedCrates} <span className="font-medium text-[10px]">boxes</span>
                               </span>
                               <div className="text-[10px] text-slate-400 mt-0.5">
                                 {assignedSticks} sticks
@@ -2003,7 +2003,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                                 />
                                 {!validationError && returnedSticks > 0 && (
                                   <span className="text-[10px] text-slate-400 font-medium">
-                                    {formatCrateEquiv(returnedSticks, unitsPerPack)} crates
+                                    {formatCrateEquiv(returnedSticks, unitsPerPack)} boxes
                                   </span>
                                 )}
                                 {validationError && (
@@ -2028,7 +2028,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                               </span>
                               {!validationError && (
                                 <div className="text-[10px] text-slate-400 mt-0.5">
-                                  {formatCrateEquiv(deliveredSticks, unitsPerPack)} crates
+                                  {formatCrateEquiv(deliveredSticks, unitsPerPack)} boxes
                                 </div>
                               )}
                             </td>
@@ -2044,7 +2044,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                         </td>
                         <td className="py-2.5 px-3 text-center">
                           <span className="font-extrabold text-[#BD1F49] text-xs">
-                            {activeBranchOrderProducts.reduce((sum, item) => sum + getItemCrates(item), 0)} crates
+                            {activeBranchOrderProducts.reduce((sum, item) => sum + getItemCrates(item), 0)} boxes
                           </span>
                           <div className="text-[10px] text-slate-400 font-medium">
                             {activeBranchOrderProducts.reduce((sum, item) => {
@@ -2075,7 +2075,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                                 const val = (raw === "" || raw === undefined) ? 0 : Number(raw);
                                 if (!isNaN(val) && val >= 0) totalSticks += val;
                               });
-                              return `${formatCrateEquiv(totalSticks, 10)} crates`;
+                              return `${formatCrateEquiv(totalSticks, 10)} boxes`;
                             })()}
                           </div>
                         </td>
@@ -2113,7 +2113,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                                   totalDeliveredSticks += assigned;
                                 }
                               });
-                              return `${formatCrateEquiv(totalDeliveredSticks, 10)} crates`;
+                              return `${formatCrateEquiv(totalDeliveredSticks, 10)} boxes`;
                             })()}
                           </div>
                         </td>
@@ -2323,7 +2323,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                                 )}
                               </div>
                               <p className="text-xs text-slate-400 font-medium mt-1">
-                                Order #{ord.orderNumber} &bull; {totalCrates} Crates ({totalSticks} sticks)
+                                Order #{ord.orderNumber} &bull; {totalCrates} Boxes ({totalSticks} sticks)
                               </p>
                               <p className="text-[11px] text-slate-500 font-medium mt-0.5">
                                 🏭 Destination: <span className="font-semibold text-slate-700">{ord.destinationFactory || "Varavoor Factory"}</span>
@@ -2483,7 +2483,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Configure vehicle number, time, delivering branches, and crate capacity
+                    Configure vehicle number, time, delivering branches, and box capacity
                   </p>
                 </div>
               </div>
@@ -2587,14 +2587,14 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                         type="button"
                         onClick={() => setNewDeliveryCrates((c) => Math.max(1, c - 1))}
                         className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center font-bold shadow-2xs hover:bg-slate-50 cursor-pointer"
-                        title="Deduct 1 crate"
+                        title="Deduct 1 box"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
                       <input
                         type="number"
                         min="1"
-                        id="input-new-delivery-crates"
+                        id="input-new-delivery-boxes"
                         value={newDeliveryCrates}
                         onChange={(e) => setNewDeliveryCrates(parseInt(e.target.value) || 24)}
                         className="flex-1 min-w-0 px-2 py-2 bg-white border border-slate-200 rounded-xl text-center text-xs sm:text-sm font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs"
@@ -2603,7 +2603,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                         type="button"
                         onClick={() => setNewDeliveryCrates((c) => c + 1)}
                         className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center font-bold shadow-2xs hover:bg-slate-50 cursor-pointer"
-                        title="Add 1 crate"
+                        title="Add 1 box"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -2670,7 +2670,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                             <div className="min-w-0 mr-2">
                               <span className="font-bold text-slate-900 truncate block">{eb.branch.name}</span>
                               <span className="text-[10px] text-sky-700 font-medium block">
-                                Order #{eb.order.orderNumber} &bull; {eb.totalCrates} crates ({eb.totalSticks} sticks)
+                                Order #{eb.order.orderNumber} &bull; {eb.totalCrates} boxes ({eb.totalSticks} sticks)
                               </span>
                             </div>
                             <span
@@ -2737,7 +2737,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                                         }}
                                         className="w-16 px-2 py-1 text-right font-bold text-slate-900 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-sky-500"
                                       />
-                                      <span className="text-[10px] text-slate-400 font-semibold">crates</span>
+                                      <span className="text-[10px] text-slate-400 font-semibold">boxes</span>
                                     </div>
                                   </div>
                                 );
@@ -2822,7 +2822,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                             )}
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5">
-                            Capacity: <strong>{veh.capacityCrates} crates</strong> ({veh.capacityCrates * 10} sticks)
+                            Capacity: <strong>{veh.capacityCrates} boxes</strong> ({veh.capacityCrates * 10} sticks)
                           </div>
                         </div>
 

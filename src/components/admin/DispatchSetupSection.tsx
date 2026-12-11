@@ -489,7 +489,7 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
                 </span>
               </div>
               <span className="text-[11px] font-bold text-slate-500">
-                {selectedOrderIds.length} Selected ({totalSelectedCrates} Crates)
+                {selectedOrderIds.length} Selected ({totalSelectedCrates} Boxes)
               </span>
             </div>
 
@@ -558,7 +558,7 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
                                   key={it.productId || iIdx}
                                   className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 shadow-2xs"
                                 >
-                                  {it.productName}: <strong>{itCrates} Crates</strong> ({itCrates * 10} sticks)
+                                  {it.productName}: <strong>{itCrates} Boxes</strong> ({itCrates * 10} sticks)
                                 </span>
                               );
                             })}
@@ -569,7 +569,7 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
                       {/* Right Quantity & Selection Pill */}
                       <div className="text-right flex-shrink-0 flex sm:flex-col items-center sm:items-end justify-between sm:justify-center">
                         <div className="text-xs font-black text-slate-900">
-                          {crates} Crates
+                          {crates} Boxes
                         </div>
                         <div className="text-[10px] text-slate-400 font-medium">
                           ({sticks} sticks)
@@ -621,7 +621,7 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
                 >
                   {availableVehicles.map((v) => (
                     <option key={v.id} value={v.registrationNumber}>
-                      {v.registrationNumber} &bull; {v.modelOrType} ({v.capacityCrates} Crates)
+                      {v.registrationNumber} &bull; {v.modelOrType} ({v.capacityCrates} Boxes)
                     </option>
                   ))}
                   {availableVehicles.length === 0 && (
@@ -693,7 +693,7 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
                 Factory Stock Position Matrix
               </span>
               <span className="text-[10px] font-bold text-slate-400">
-                1 Crate = 10 Sticks
+                1 Box = 10 Sticks
               </span>
             </div>
 
@@ -707,23 +707,23 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
                     <div className="flex items-center justify-between font-bold text-slate-900">
                       <span>{pos.productName}</span>
                       <span className={isShort ? "text-rose-600 font-black" : "text-slate-700"}>
-                        {req ? `${req.crates} Crates req` : "0 req"}
+                        {req ? `${req.crates} Boxes req` : "0 req"}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-3 gap-1 text-[10px] text-slate-500 bg-slate-50 p-2 rounded-lg">
                       <div>
                         <span className="block text-slate-400 font-semibold">On-Hand</span>
-                        <strong className="text-slate-800">{pos.physicalCrates} Crates</strong>
+                        <strong className="text-slate-800">{pos.physicalCrates} Boxes</strong>
                       </div>
                       <div>
                         <span className="block text-slate-400 font-semibold">Reserved</span>
-                        <strong className="text-slate-800">{pos.dispatchedReservedCrates} Crates</strong>
+                        <strong className="text-slate-800">{pos.dispatchedReservedCrates} Boxes</strong>
                       </div>
                       <div>
                         <span className="block text-slate-400 font-semibold">Available</span>
                         <strong className={pos.availableCrates > 0 ? "text-emerald-700 font-black" : "text-rose-700 font-black"}>
-                          {pos.availableCrates} Crates
+                          {pos.availableCrates} Boxes
                         </strong>
                       </div>
                     </div>
@@ -778,7 +778,7 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
               </div>
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Total Cargo</span>
-                <strong className="text-[#BD1F49] font-black">{totalSelectedCrates} Crates</strong>
+                <strong className="text-[#BD1F49] font-black">{totalSelectedCrates} Boxes</strong>
               </div>
             </div>
 
@@ -803,7 +803,7 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
                         <span className="text-slate-400 text-[11px]">({ord.orderNumber})</span>
                       </div>
                       <div className="font-bold text-slate-800">
-                        {crates} Crates ({crates * STICKS_PER_CRATE} sticks)
+                        {crates} Boxes ({crates * STICKS_PER_CRATE} sticks)
                       </div>
                     </div>
                   );
@@ -832,10 +832,10 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
                       return (
                         <tr key={c.productId}>
                           <td className="py-2 px-3 font-bold text-slate-800">{c.productName}</td>
-                          <td className="py-2 px-3 text-center font-bold text-slate-700">{c.availableCrates} Crates</td>
-                          <td className="py-2 px-3 text-center font-black text-[#BD1F49]">{c.crates} Crates</td>
+                          <td className="py-2 px-3 text-center font-bold text-slate-700">{c.availableCrates} Boxes</td>
+                          <td className="py-2 px-3 text-center font-black text-[#BD1F49]">{c.crates} Boxes</td>
                           <td className={`py-2 px-3 text-right font-black ${remaining >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
-                            {remaining} Crates
+                            {remaining} Boxes
                           </td>
                         </tr>
                       );

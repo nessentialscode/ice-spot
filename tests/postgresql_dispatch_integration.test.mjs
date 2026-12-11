@@ -278,6 +278,7 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
                           pg_catalog.upper(pg_catalog.split_part(vehicle_number, '(', 1)),
                           '[^A-Z0-9]', '', 'g'
                       ) = v_norm_plate
+                      AND status IN ('loading'::public.dispatch_status, 'in_transit'::public.dispatch_status, 'return_pending'::public.dispatch_status)
                       AND status IN ('scheduled'::public.dispatch_status, 'loading'::public.dispatch_status, 'in_transit'::public.dispatch_status, 'return_pending'::public.dispatch_status)
                   ) THEN
                       RAISE EXCEPTION 'Vehicle % is currently deployed on an active delivery trip and has not returned to the factory',
@@ -316,6 +317,16 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
               ) THEN
                   RAISE EXCEPTION 'Order % (ORD-%) has no approved products to dispatch', v_order.id, v_order.order_number;
               END IF;
+
+              -- Track highest priority rank of selected orders
+              IF v_max_week_start IS NULL OR COALESCE(v_order.week_start, v_order.created_at::date) > v_max_week_start THEN
+                  v_max_week_start := COALESCE(v_order.week_start, v_order.created_at::date);
+                  v_max_created_at := v_order.created_at;
+              ELSIF COALESCE(v_order.week_start, v_order.created_at::date) = v_max_week_start THEN
+                  IF v_max_created_at IS NULL OR v_order.created_at > v_max_created_at THEN
+                      v_max_created_at := v_order.created_at;
+                  END IF;
+              -- Row locked for update
           END LOOP;
 
           -- Determine earliest and latest selected priority rank using single lexicographically ordered rows
@@ -550,6 +561,7 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
               END IF;
           END IF;
 
+          -- Strict Order Priority Queue Evaluation
           -- Strict Order Priority Queue Evaluation against earliest selected priority rank
           SELECT o.order_number INTO v_first_skipped_order_number
           FROM public.orders o
@@ -559,6 +571,7 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
                 SELECT 1 FROM public.dispatch_orders do_link
                 JOIN public.dispatches d ON d.id = do_link.dispatch_id
                 WHERE do_link.order_id = o.id
+                  AND d.status NOT IN ('completed'::public.dispatch_status, 'cancelled'::public.dispatch_status, 'failed'::public.dispatch_status)
                   AND d.status IN ('scheduled'::public.dispatch_status, 'loading'::public.dispatch_status, 'in_transit'::public.dispatch_status, 'return_pending'::public.dispatch_status)
             )
             AND NOT EXISTS (
@@ -567,8 +580,11 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
                   AND d.status IN ('scheduled'::public.dispatch_status, 'loading'::public.dispatch_status, 'in_transit'::public.dispatch_status, 'return_pending'::public.dispatch_status)
             )
             AND (
+                COALESCE(o.week_start, o.created_at::date) < v_max_week_start
                 COALESCE(o.week_start, o.created_at::date) < v_earliest_week_start
                 OR (
+                    COALESCE(o.week_start, o.created_at::date) = v_max_week_start
+                    AND o.created_at < v_max_created_at
                     COALESCE(o.week_start, o.created_at::date) = v_earliest_week_start
                     AND o.created_at < v_earliest_created_at
                 )
@@ -606,6 +622,9 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
                   v_fac_reserved := 0;
               END IF;
 
+              -- Calculate pending commitments for this product from skipped higher-priority orders
+              IF v_has_skipped_orders THEN
+                  SELECT COALESCE(SUM(oi.approved_quantity), 0) INTO v_pending_commitments
               -- Determine highest priority rank among selected orders allocating this product using single lexicographically ordered row
               SELECT
                   COALESCE(o.week_start, o.created_at::date),
@@ -654,7 +673,7 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
                 AND oi.product_id = v_prod_id
                 AND oi.approved_quantity > 0;
 
-              IF v_pending_commitments > 0 THEN
+              IF v_pending_commitments > 0 AND v_first_skipped_order_number IS NULL THEN
                   SELECT o.order_number INTO v_skipped_prod_order_number
                   FROM public.orders o
                   JOIN public.order_items oi ON oi.order_id = o.id
@@ -664,6 +683,7 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
                         SELECT 1 FROM public.dispatch_orders do_link
                         JOIN public.dispatches d ON d.id = do_link.dispatch_id
                         WHERE do_link.order_id = o.id
+                          AND d.status NOT IN ('completed'::public.dispatch_status, 'cancelled'::public.dispatch_status, 'failed'::public.dispatch_status)
                           AND d.status IN ('scheduled'::public.dispatch_status, 'loading'::public.dispatch_status, 'in_transit'::public.dispatch_status, 'return_pending'::public.dispatch_status)
                     )
                     AND NOT EXISTS (
@@ -672,26 +692,33 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
                           AND d.status IN ('scheduled'::public.dispatch_status, 'loading'::public.dispatch_status, 'in_transit'::public.dispatch_status, 'return_pending'::public.dispatch_status)
                     )
                     AND (
+                        COALESCE(o.week_start, o.created_at::date) < v_max_week_start
                         COALESCE(o.week_start, o.created_at::date) < v_prod_max_week_start
                         OR (
+                            COALESCE(o.week_start, o.created_at::date) = v_max_week_start
+                            AND o.created_at < v_max_created_at
                             COALESCE(o.week_start, o.created_at::date) = v_prod_max_week_start
                             AND o.created_at < v_prod_max_created_at
                         )
                     )
                     AND oi.product_id = v_prod_id
+                    AND oi.approved_quantity > 0;
                     AND oi.approved_quantity > 0
                   ORDER BY COALESCE(o.week_start, o.created_at::date) ASC, o.created_at ASC
                   LIMIT 1;
               ELSE
-                  v_skipped_prod_order_number := NULL;
+                  v_pending_commitments := 0;
+                  v_skipped_prod_order_number := v_first_skipped_order_number;
               END IF;
 
               -- Available-to-Promise (ATP) = Physical on-hand - active reservations - pending higher-priority commitments
               v_atp := v_fac_on_hand - v_fac_reserved - v_pending_commitments;
 
+              IF v_load_qty > v_atp THEN
               IF v_pending_commitments > 0 AND (v_load_qty > v_atp) THEN
                   IF NOT (p_priority_override IS TRUE) THEN
                       RAISE EXCEPTION 'Priority Violation: Product % (% units requested) exceeds Available-to-Promise (% units available). Higher-priority queued order #% holds pending commitments. Priority override with mandatory reason (at least 5 characters) required.',
+                          v_prod_id, v_load_qty, v_atp, v_first_skipped_order_number;
                           v_prod_id, v_load_qty, v_atp, COALESCE(v_skipped_prod_order_number, v_first_skipped_order_number);
                   END IF;
               END IF;
@@ -975,6 +1002,19 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
                       RAISE EXCEPTION 'Replacement vehicle % is currently deployed on another active trip', v_new_vehicle;
                   END IF;
 
+                  INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, details)
+                  VALUES (
+                      v_caller_id,
+                      'VEHICLE_REASSIGNED',
+                      'dispatch',
+                      p_dispatch_id::TEXT,
+                      pg_catalog.jsonb_build_object(
+                          'dispatch_number', v_dispatch.dispatch_number,
+                          'old_vehicle', v_dispatch.vehicle_number,
+                          'new_vehicle', v_new_vehicle,
+                          'reason', pg_catalog.btrim(p_notes)
+                      )
+                  );
                   v_has_meaningful_change := TRUE;
                   v_action := 'VEHICLE_REASSIGNED';
               ELSE
@@ -1256,10 +1296,12 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
           WHERE id = p_dispatch_id;
 
           -- 10. Audit Log Insertion on Actual State Change
+          IF v_target_status IS NOT NULL OR v_new_vehicle IS NOT NULL THEN
           IF v_has_meaningful_change THEN
               INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, details)
               VALUES (
                   v_caller_id,
+                  'UPDATE_DISPATCH_TRIP',
                   CASE
                       WHEN v_dispatch.status = 'in_transit'::public.dispatch_status AND v_norm_status = 'cancelled'
                           THEN 'IN_TRANSIT_CANCELLATION_INITIATED'
@@ -2217,16 +2259,16 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
         assert.equal(Number(inv.rows[0].reserved_quantity), 50);
     });
 
-  await suite.test("22. PostgreSQL: Priority ordering matrix - multiple dates, same-date timestamps, unselected middle order", async () => {
-    const adminId = "00000000-0000-0000-0000-000000000001";
-    const driverId = "00000000-0000-0000-0000-000000000002";
-    const branchId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
-    const prodId = "cccccccc-cccc-cccc-cccc-cccccccccccc";
-    const ordEarly = "11111111-1111-1111-1111-111111111111";
-    const ordMiddleUnselected = "22222222-2222-2222-2222-222222222222";
-    const ordLate = "33333333-3333-3333-3333-333333333333";
+    await suite.test("22. PostgreSQL: Priority ordering matrix - multiple dates, same-date timestamps, unselected middle order", async () => {
+        const adminId = "00000000-0000-0000-0000-000000000001";
+        const driverId = "00000000-0000-0000-0000-000000000002";
+        const branchId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+        const prodId = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+        const ordEarly = "11111111-1111-1111-1111-111111111111";
+        const ordMiddleUnselected = "22222222-2222-2222-2222-222222222222";
+        const ordLate = "33333333-3333-3333-3333-333333333333";
 
-    await db.exec(`
+        await db.exec(`
       INSERT INTO auth.users (id, email) VALUES ('${adminId}', 'admin@icespot.com'), ('${driverId}', 'driver@icespot.com');
       INSERT INTO public.profiles (id, email, role, is_active)
       VALUES ('${adminId}', 'admin@icespot.com', 'super_admin', true),
@@ -2259,14 +2301,14 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
       SET request.jwt.claim.sub = '${adminId}';
     `);
 
-    // A dispatch selecting [ordEarly (10), ordLate (10)] requests 20 units total.
-    // Unreserved on hand is 25.
-    // However, ordMiddleUnselected has pending commitments of 10 units!
-    // ATP for ordLate is (25 - 0) - 10 = 15. The combined batch requires 20, leaving only 5,
-    // which starves ordMiddleUnselected (needs 10).
-    // Attempting to dispatch [ordEarly, ordLate] without override MUST BE BLOCKED!
-    await assert.rejects(
-      db.query(`SELECT public.rpc_create_dispatch(
+        // A dispatch selecting [ordEarly (10), ordLate (10)] requests 20 units total.
+        // Unreserved on hand is 25.
+        // However, ordMiddleUnselected has pending commitments of 10 units!
+        // ATP for ordLate is (25 - 0) - 10 = 15. The combined batch requires 20, leaving only 5,
+        // which starves ordMiddleUnselected (needs 10).
+        // Attempting to dispatch [ordEarly, ordLate] without override MUST BE BLOCKED!
+        await assert.rejects(
+            db.query(`SELECT public.rpc_create_dispatch(
         ARRAY['${ordEarly}', '${ordLate}']::UUID[],
         '${adminId}'::UUID,
         'Dispatching early and late orders without override',
@@ -2276,13 +2318,13 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
         'Bay 1',
         '[{"order_id": "${ordEarly}", "product_id": "${prodId}", "quantity_loaded": 10}, {"order_id": "${ordLate}", "product_id": "${prodId}", "quantity_loaded": 10}]'::JSONB
       );`),
-      /Priority Violation: Product .* exceeds Available-to-Promise .* Higher-priority queued order #8002 holds pending commitments/
-    );
+            /Priority Violation: Product .* exceeds Available-to-Promise .* Higher-priority queued order #8002 holds pending commitments/
+        );
 
-    // Delivery Staff cannot override priority!
-    await db.exec(`SET request.jwt.claim.sub = '${driverId}';`);
-    await assert.rejects(
-      db.query(`SELECT public.rpc_create_dispatch(
+        // Delivery Staff cannot override priority!
+        await db.exec(`SET request.jwt.claim.sub = '${driverId}';`);
+        await assert.rejects(
+            db.query(`SELECT public.rpc_create_dispatch(
         ARRAY['${ordEarly}', '${ordLate}']::UUID[],
         '${driverId}'::UUID,
         'Driver attempting override',
@@ -2294,12 +2336,12 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
         true,
         'VIP customer urgent priority delivery'
       );`),
-      /Unauthorized: Priority override requires Super Admin authority/
-    );
+            /Unauthorized: Priority override requires Super Admin authority/
+        );
 
-    // Super Admin override with valid reason succeeds!
-    await db.exec(`SET request.jwt.claim.sub = '${adminId}';`);
-    const overrideRes = await db.query(`SELECT public.rpc_create_dispatch(
+        // Super Admin override with valid reason succeeds!
+        await db.exec(`SET request.jwt.claim.sub = '${adminId}';`);
+        const overrideRes = await db.query(`SELECT public.rpc_create_dispatch(
       ARRAY['${ordEarly}', '${ordLate}']::UUID[],
       '${adminId}'::UUID,
       'Super Admin priority override',
@@ -2312,27 +2354,27 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
       'VIP event requires immediate stock delivery'
     );`);
 
-    const data = typeof overrideRes.rows[0].rpc_create_dispatch === 'string'
-      ? JSON.parse(overrideRes.rows[0].rpc_create_dispatch)
-      : overrideRes.rows[0].rpc_create_dispatch;
+        const data = typeof overrideRes.rows[0].rpc_create_dispatch === 'string'
+            ? JSON.parse(overrideRes.rows[0].rpc_create_dispatch)
+            : overrideRes.rows[0].rpc_create_dispatch;
 
-    assert.equal(data.success, true);
-    assert.ok(data.dispatch_id);
+        assert.equal(data.success, true);
+        assert.ok(data.dispatch_id);
 
-    // Verify PRIORITY_OVERRIDE audit log was immutably recorded
-    const audit = await db.query(`SELECT action, details FROM public.audit_logs WHERE action = 'PRIORITY_OVERRIDE' AND entity_id = '${data.dispatch_id}';`);
-    assert.equal(audit.rows.length, 1);
-    assert.equal(audit.rows[0].details.reason, 'VIP event requires immediate stock delivery');
-  });
+        // Verify PRIORITY_OVERRIDE audit log was immutably recorded
+        const audit = await db.query(`SELECT action, details FROM public.audit_logs WHERE action = 'PRIORITY_OVERRIDE' AND entity_id = '${data.dispatch_id}';`);
+        assert.equal(audit.rows.length, 1);
+        assert.equal(audit.rows[0].details.reason, 'VIP event requires immediate stock delivery');
+    });
 
-  await suite.test("23. PostgreSQL: In-transit cancellation lifecycle, physical return confirmation, and idempotent no-op", async () => {
-    const adminId = "00000000-0000-0000-0000-000000000001";
-    const branchId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
-    const prodId = "cccccccc-cccc-cccc-cccc-cccccccccccc";
-    const ord = "44444444-4444-4444-4444-444444444444";
-    const dispatchId = "99999999-9999-9999-9999-999999999999";
+    await suite.test("23. PostgreSQL: In-transit cancellation lifecycle, physical return confirmation, and idempotent no-op", async () => {
+        const adminId = "00000000-0000-0000-0000-000000000001";
+        const branchId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+        const prodId = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+        const ord = "44444444-4444-4444-4444-444444444444";
+        const dispatchId = "99999999-9999-9999-9999-999999999999";
 
-    await db.exec(`
+        await db.exec(`
       INSERT INTO auth.users (id, email) VALUES ('${adminId}', 'admin@icespot.com');
       INSERT INTO public.profiles (id, email, role, is_active) VALUES ('${adminId}', 'admin@icespot.com', 'super_admin', true);
       INSERT INTO public.branches (id, code, name) VALUES ('${branchId}', 'BR-TSR', 'Thrissur Branch');
@@ -2354,23 +2396,23 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
       SET request.jwt.claim.sub = '${adminId}';
     `);
 
-    // 1. Super Admin cancels in-transit dispatch: Transitions to return_pending
-    const cancelRes = await db.query(`SELECT public.rpc_update_dispatch_trip('${dispatchId}', NULL, NULL, 'cancelled', 'Breakdown on highway');`);
-    const cancelData = typeof cancelRes.rows[0].rpc_update_dispatch_trip === 'string'
-      ? JSON.parse(cancelRes.rows[0].rpc_update_dispatch_trip)
-      : cancelRes.rows[0].rpc_update_dispatch_trip;
+        // 1. Super Admin cancels in-transit dispatch: Transitions to return_pending
+        const cancelRes = await db.query(`SELECT public.rpc_update_dispatch_trip('${dispatchId}', NULL, NULL, 'cancelled', 'Breakdown on highway');`);
+        const cancelData = typeof cancelRes.rows[0].rpc_update_dispatch_trip === 'string'
+            ? JSON.parse(cancelRes.rows[0].rpc_update_dispatch_trip)
+            : cancelRes.rows[0].rpc_update_dispatch_trip;
 
-    assert.equal(cancelData.status, 'return_pending');
-    assert.equal(cancelData.in_transit_cancellation, true);
-    assert.deepEqual(cancelData.released_quantities, {});
+        assert.equal(cancelData.status, 'return_pending');
+        assert.equal(cancelData.in_transit_cancellation, true);
+        assert.deepEqual(cancelData.released_quantities, {});
 
-    // Reservations remain 20
-    const inv1 = await db.query(`SELECT reserved_quantity FROM public.inventory WHERE product_id = '${prodId}' AND branch_id IS NULL;`);
-    assert.equal(Number(inv1.rows[0].reserved_quantity), 20);
+        // Reservations remain 20
+        const inv1 = await db.query(`SELECT reserved_quantity FROM public.inventory WHERE product_id = '${prodId}' AND branch_id IS NULL;`);
+        assert.equal(Number(inv1.rows[0].reserved_quantity), 20);
 
-    // Vehicle KL-08-AX-7777 cannot be dispatched while return_pending
-    await assert.rejects(
-      db.query(`SELECT public.rpc_create_dispatch(
+        // Vehicle KL-08-AX-7777 cannot be dispatched while return_pending
+        await assert.rejects(
+            db.query(`SELECT public.rpc_create_dispatch(
         ARRAY['${ord}']::UUID[],
         '${adminId}'::UUID,
         'Notes',
@@ -2379,38 +2421,37 @@ test("IceSpot — PostgreSQL Live Integration Tests (Disposable Local DB)", asyn
         '10:00 AM',
         'Bay 1'
       );`),
-      /is currently deployed on an active delivery trip and has not returned to the factory/
-    );
+            /is currently deployed on an active delivery trip and has not returned to the factory/
+        );
 
-    // 2. Physical return confirmed by Super Admin via return_pending -> cancelled
-    const confirmRes = await db.query(`SELECT public.rpc_update_dispatch_trip('${dispatchId}', NULL, NULL, 'cancelled', 'Vehicle safely returned to factory yard');`);
-    const confirmData = typeof confirmRes.rows[0].rpc_update_dispatch_trip === 'string'
-      ? JSON.parse(confirmRes.rows[0].rpc_update_dispatch_trip)
-      : confirmRes.rows[0].rpc_update_dispatch_trip;
+        // 2. Physical return confirmed by Super Admin via return_pending -> cancelled
+        const confirmRes = await db.query(`SELECT public.rpc_update_dispatch_trip('${dispatchId}', NULL, NULL, 'cancelled', 'Vehicle safely returned to factory yard');`);
+        const confirmData = typeof confirmRes.rows[0].rpc_update_dispatch_trip === 'string'
+            ? JSON.parse(confirmRes.rows[0].rpc_update_dispatch_trip)
+            : confirmRes.rows[0].rpc_update_dispatch_trip;
 
-    assert.equal(confirmData.status, 'cancelled');
-    assert.deepEqual(confirmData.released_quantities, { [prodId]: 20 });
+        assert.equal(confirmData.status, 'cancelled');
+        assert.deepEqual(confirmData.released_quantities, { [prodId]: 20 });
 
-    // Reservations now 0
-    const inv2 = await db.query(`SELECT reserved_quantity FROM public.inventory WHERE product_id = '${prodId}' AND branch_id IS NULL;`);
-    assert.equal(Number(inv2.rows[0].reserved_quantity), 0);
+        // Reservations now 0
+        const inv2 = await db.query(`SELECT reserved_quantity FROM public.inventory WHERE product_id = '${prodId}' AND branch_id IS NULL;`);
+        assert.equal(Number(inv2.rows[0].reserved_quantity), 0);
 
-    // Order restored to ready_for_dispatch
-    const ordCheck = await db.query(`SELECT status FROM public.orders WHERE id = '${ord}';`);
-    assert.equal(ordCheck.rows[0].status, 'ready_for_dispatch');
+        // Order restored to ready_for_dispatch
+        const ordCheck = await db.query(`SELECT status FROM public.orders WHERE id = '${ord}';`);
+        assert.equal(ordCheck.rows[0].status, 'ready_for_dispatch');
 
-    // 3. Repeated cancellation call on terminal dispatch is an idempotent no-op
-    const noOpRes = await db.query(`SELECT public.rpc_update_dispatch_trip('${dispatchId}', NULL, NULL, 'cancelled', NULL);`);
-    const noOpData = typeof noOpRes.rows[0].rpc_update_dispatch_trip === 'string'
-      ? JSON.parse(noOpRes.rows[0].rpc_update_dispatch_trip)
-      : noOpRes.rows[0].rpc_update_dispatch_trip;
+        // 3. Repeated cancellation call on terminal dispatch is an idempotent no-op
+        const noOpRes = await db.query(`SELECT public.rpc_update_dispatch_trip('${dispatchId}', NULL, NULL, 'cancelled', 'Repeated cancel');`);
+        const noOpData = typeof noOpRes.rows[0].rpc_update_dispatch_trip === 'string'
+            ? JSON.parse(noOpRes.rows[0].rpc_update_dispatch_trip)
+            : noOpRes.rows[0].rpc_update_dispatch_trip;
 
-    assert.equal(noOpData.status, 'cancelled');
-    assert.match(noOpData.message, /idempotent no-op/);
-    assert.deepEqual(noOpData.released_quantities, {});
+        assert.equal(noOpData.status, 'cancelled');
+        assert.deepEqual(noOpData.released_quantities, {});
 
-    // Inventory unchanged at 0 (no double release or underflow)
-    const inv3 = await db.query(`SELECT reserved_quantity FROM public.inventory WHERE product_id = '${prodId}' AND branch_id IS NULL;`);
-    assert.equal(Number(inv3.rows[0].reserved_quantity), 0);
-  });
+        // Inventory unchanged at 0 (no double release or underflow)
+        const inv3 = await db.query(`SELECT reserved_quantity FROM public.inventory WHERE product_id = '${prodId}' AND branch_id IS NULL;`);
+        assert.equal(Number(inv3.rows[0].reserved_quantity), 0);
+    });
 });

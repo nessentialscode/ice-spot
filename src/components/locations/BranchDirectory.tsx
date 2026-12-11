@@ -6,10 +6,6 @@ import { Branch, Region } from "@/types";
 import BranchCard from "./BranchCard";
 import { getAllBranchStatusesAction } from "@/lib/actions/branches";
 
-interface BranchDirectoryProps {
-  showIntro?: boolean;
-}
-
 const DESKTOP_FILTERS = [
   { label: "All Regions", value: "all" },
   { label: "All Thrissur", value: "thrissur" },
@@ -74,7 +70,7 @@ const MOBILE_CATEGORIES: MobileCategoryConfig[] = [
   },
 ];
 
-export default function BranchDirectory({ showIntro = true }: BranchDirectoryProps) {
+export default function BranchDirectory() {
   const [branchesList, setBranchesList] = useState<Branch[]>(() => {
     return BRANCHES.map((b) => ({
       ...b,
@@ -246,16 +242,6 @@ export default function BranchDirectory({ showIntro = true }: BranchDirectoryPro
   return (
     <section className="branches-section" id="branches">
       <div className="branches-container">
-        {showIntro && (
-          <div className="section-intro">
-            <span className="section-tag">Find Us</span>
-            <h2 className="section-title">Find an Icespot Near You</h2>
-            <p className="section-subtitle">
-              Discover our main Varavoor production factory and explore regional franchise branches across Kerala.
-            </p>
-          </div>
-        )}
-
         {/* Main Franchise Varavoor Factory Feature Card */}
         <div className="flagship-branch-card">
           <div className="flagship-info">
@@ -279,7 +265,7 @@ export default function BranchDirectory({ showIntro = true }: BranchDirectoryPro
             </p>
             <div className="flagship-highlights">
               <span className="flagship-tag">🏭 Main Production Hub</span>
-              <span className="flagship-tag">🍨 Pure Cream &amp; 10 Real Fruit Sticks</span>
+              <span className="flagship-tag">🍨 Milk Candy &amp; Water Candy</span>
               <span className="flagship-tag">✨ Central Franchise Operations</span>
             </div>
           </div>
@@ -295,17 +281,22 @@ export default function BranchDirectory({ showIntro = true }: BranchDirectoryPro
           </div>
         </div>
 
+        <h2 id="find-branches" className="public-panel-title mb-4 scroll-mt-6 text-xl font-bold" tabIndex={-1}>
+          Find an Ice Spot near you
+        </h2>
+
         {/* =========================================================================
             DESKTOP LAYOUT (Full grid with All Regions, Thrissur Town, Thrissur Coastal filters)
            ========================================================================= */}
         <div className="hidden md:block">
           {/* Desktop Filter Controls & Search */}
           <div className="branch-controls">
-            <div className="branch-filter-group" role="tablist" aria-label="Filter branches by region">
+            <div className="branch-filter-group" role="group" aria-label="Filter branches by region">
               {DESKTOP_FILTERS.map((filter) => (
                 <button
                   key={filter.value}
-                  className={`branch-filter-btn ${selectedRegion === filter.value ? "active" : ""}`}
+                  className="branch-filter-btn"
+                  aria-pressed={selectedRegion === filter.value}
                   data-region={filter.value}
                   onClick={() => setSelectedRegion(filter.value)}
                 >
@@ -372,11 +363,8 @@ export default function BranchDirectory({ showIntro = true }: BranchDirectoryPro
               id="mobile-cat-chip-all"
               data-category="all"
               onClick={() => setSelectedMobileCategory("all")}
-              className={`whitespace-nowrap px-3.5 py-1.5 text-xs font-bold rounded-full transition-all ${
-                selectedMobileCategory === "all"
-                  ? "bg-[#6D0C27] text-white shadow-sm"
-                  : "bg-white text-slate-700 border border-slate-200"
-              }`}
+              className="branch-filter-btn whitespace-nowrap"
+              aria-pressed={selectedMobileCategory === "all"}
             >
               All Regions ({mobileTotalMatches})
             </button>
@@ -386,11 +374,8 @@ export default function BranchDirectory({ showIntro = true }: BranchDirectoryPro
                 id={`mobile-cat-chip-${cat.id}`}
                 data-category={cat.id}
                 onClick={() => setSelectedMobileCategory(cat.id)}
-                className={`whitespace-nowrap px-3.5 py-1.5 text-xs font-bold rounded-full transition-all flex items-center gap-1.5 ${
-                  selectedMobileCategory === cat.id
-                    ? "bg-[#6D0C27] text-white shadow-sm"
-                    : "bg-white text-slate-700 border border-slate-200"
-                }`}
+                className="branch-filter-btn whitespace-nowrap flex items-center gap-1.5"
+                aria-pressed={selectedMobileCategory === cat.id}
               >
                 <span>{cat.icon}</span>
                 <span>{cat.label}</span>
@@ -398,7 +383,7 @@ export default function BranchDirectory({ showIntro = true }: BranchDirectoryPro
                   className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
                     selectedMobileCategory === cat.id
                       ? "bg-white/20 text-white"
-                      : "bg-[#FDE8ED] text-[#D83162]"
+                      : "branch-category-count"
                   }`}
                 >
                   {cat.branches.length}
@@ -418,10 +403,10 @@ export default function BranchDirectory({ showIntro = true }: BranchDirectoryPro
                     {/* Category Header */}
                     <div className="flex items-center justify-between mb-3 px-1">
                       <div>
-                        <h3 className="text-base font-extrabold text-[#6D0C27] tracking-tight flex items-center gap-2">
+                        <h3 className="text-base font-extrabold public-panel-title tracking-tight flex items-center gap-2">
                           <span>{group.icon}</span>
                           <span>{group.label}</span>
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#FDE8ED] text-[#D83162] border border-[#D83162]/20">
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full branch-category-count border border-[#D83162]/20">
                             {group.branches.length} {group.branches.length === 1 ? "Outlet" : "Outlets"}
                           </span>
                         </h3>
@@ -431,7 +416,7 @@ export default function BranchDirectory({ showIntro = true }: BranchDirectoryPro
                       </div>
 
                       {group.branches.length > 1 && (
-                        <span className="text-[11px] font-bold text-[#D83162] tracking-wide flex items-center gap-1 select-none">
+                        <span className="text-[11px] font-bold public-panel-title tracking-wide flex items-center gap-1 select-none">
                           Swipe &rarr;
                         </span>
                       )}

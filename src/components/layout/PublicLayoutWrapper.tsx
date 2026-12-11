@@ -21,7 +21,7 @@ export default function PublicLayoutWrapper({
 
   // Public website layout
   return (
-    <div className="page-wrapper">
+    <div className={pathname === "/" ? "page-wrapper public-site is-home" : "page-wrapper public-site"}>
       <Header />
       <main>{children}</main>
       <Footer />

@@ -175,7 +175,7 @@ export function resolveStopItems(
           productId: di.product_id,
           productName: prod?.name || "Handcrafted Stick",
           sku: prod?.sku || "SKU-STICK",
-          packType: "Box of 10 Sticks (1 Crate)",
+          packType: "Box of 10 Sticks",
           requestedPacks: loadedQty,
           requestedUnits: loadedQty * STICKS_PER_CRATE,
           approvedPacks: loadedQty,

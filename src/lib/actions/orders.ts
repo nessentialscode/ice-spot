@@ -581,7 +581,7 @@ export async function resubmitCorrectedOrderAction(
     if (!Array.isArray(input.items) || input.items.length === 0) {
       return {
         success: false,
-        message: "At least one product crate quantity must be specified.",
+        message: "At least one product box quantity must be specified.",
         error: "VALIDATION_ERROR",
       };
     }
@@ -631,7 +631,7 @@ export async function resubmitCorrectedOrderAction(
       ) {
         return {
           success: false,
-          message: `Numerical crate quantity required for product ${it.productId}.`,
+          message: `Numerical box quantity required for product ${it.productId}.`,
           error: "VALIDATION_ERROR",
         };
       }
@@ -639,7 +639,7 @@ export async function resubmitCorrectedOrderAction(
       if (!Number.isInteger(it.crateQuantity)) {
         return {
           success: false,
-          message: `Invalid crate quantity for product ${it.productId}. Must be an integer.`,
+          message: `Invalid box quantity for product ${it.productId}. Must be an integer.`,
           error: "VALIDATION_ERROR",
         };
       }
@@ -647,7 +647,7 @@ export async function resubmitCorrectedOrderAction(
       if (it.crateQuantity <= 0) {
         return {
           success: false,
-          message: `Invalid crate quantity for product ${it.productId}. Must be greater than zero.`,
+          message: `Invalid box quantity for product ${it.productId}. Must be greater than zero.`,
           error: "VALIDATION_ERROR",
         };
       }
@@ -1555,7 +1555,7 @@ export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]>> {
           productId: it.product_id,
           productName: prod?.name || "Handcrafted Stick",
           sku: prod?.sku || "SKU-STICK",
-          packType: "Box of 10 Sticks (1 Crate)",
+          packType: "Box of 10 Sticks",
           requestedPacks,
           requestedUnits: requestedPacks * 10,
           approvedPacks,
@@ -1620,7 +1620,7 @@ export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]>> {
             status: (ord.status?.replace(/_/g, "-") || "submitted") as OrderStatus,
             actorName: branch?.name ? `${branch.name} Admin` : "Branch Admin",
             actorRole: "Branch Admin",
-            note: `Order submitted to Varavoor Factory (${totalCrates} crates / ${totalUnitsRequested} sticks)`,
+            note: `Order submitted to Varavoor Factory (${totalCrates} boxes / ${totalUnitsRequested} sticks)`,
           },
         ],
       };

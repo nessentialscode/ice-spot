@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { DeliveredOrdersSection } from "@/components/admin/DeliveredOrdersSection";
 import { BranchOrderDetailsSection } from "@/components/admin/BranchOrderDetailsSection";
 import { ReceiveShipmentModal } from "@/components/admin/ReceiveShipmentModal";
 import { InvoiceModal } from "@/components/admin/InvoiceModal";
@@ -120,11 +119,7 @@ export function BranchAdminView({
         (activeBranch?.code && o.branchCode?.toLowerCase() === activeBranch.code.toLowerCase()) ||
         (activeBranch?.name && o.branchName?.toLowerCase() === activeBranch.name.toLowerCase());
       return matchesBranch && (o.status === "submitted" || o.status === "under-review");
-    }) || (
-      initialPendingOrder && !orders.some((order) => order.id === initialPendingOrder.id)
-        ? initialPendingOrder
-        : null
-    );
+    }) || initialPendingOrder;
 
   // Determine if branch has an order returned for correction by Super Admin
   const activeCorrectionOrder = orders.find((o) => {
@@ -137,9 +132,9 @@ export function BranchAdminView({
 
   const pendingOrderTotalCrates = activePendingOrder
     ? (activePendingOrder as any).totalCrates ||
-      ((activePendingOrder as any).items
-        ? (activePendingOrder as any).items.reduce((s: number, it: any) => s + (it.requestedPacks || 0), 0)
-        : null)
+    ((activePendingOrder as any).items
+      ? (activePendingOrder as any).items.reduce((s: number, it: any) => s + (it.requestedPacks || 0), 0)
+      : null)
     : null;
 
   // Authoritative database products from server (strict database UUID conformance)
@@ -165,7 +160,6 @@ export function BranchAdminView({
   const [requestedDate, setRequestedDate] = useState(() => getTodayDateString());
   const [orderNotes, setOrderNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submissionError, setSubmissionError] = useState<string | null>(null);
 
   const updateQuantity = (productId: string, delta: number) => {
     setOrderQuantities((prev) => {
@@ -177,12 +171,7 @@ export function BranchAdminView({
 
   const totalCrates = Object.values(orderQuantities).reduce((sum, q) => sum + q, 0);
   const totalSticks = totalCrates * 10;
-  const selectedProducts = products.filter((product) => (orderQuantities[product.id] || 0) > 0);
-  const hasUnpricedProducts = selectedProducts.some((product) => !(Number(product.sellingPrice) > 0));
-  const estimatedCost = selectedProducts.reduce(
-    (total, product) => total + (orderQuantities[product.id] || 0) * Number(product.sellingPrice),
-    0
-  );
+  const estimatedCost = totalCrates * 360;
 
   // Dispatches filtered for the active branch
   const currentBranchDispatches = dispatches.filter((d) =>
@@ -196,8 +185,6 @@ export function BranchAdminView({
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
-    setSubmissionError(null);
 
     if (products.length === 0) {
       showToast("Submission blocked: No active database products available to order.", "error");
@@ -210,12 +197,7 @@ export function BranchAdminView({
     }
 
     if (totalCrates === 0) {
-      showToast("Please add at least 1 crate before placing an order.", "error");
-      return;
-    }
-
-    if (hasUnpricedProducts) {
-      setSubmissionError("A selected flavour has no wholesale price. Ask Super Admin to set its price before submitting.");
+      showToast("Please add at least 1 box before placing an order.", "error");
       return;
     }
 
@@ -227,7 +209,7 @@ export function BranchAdminView({
           productId,
           productName: prod?.name || "Handcrafted Stick",
           sku: prod?.sku || "SKU-STICK",
-          packType: "Box of 10 Sticks (1 Crate)",
+          packType: "Box of 10 Sticks",
           requestedPacks: qty,
           requestedUnits: qty * 10,
           approvedPacks: 0,
@@ -264,10 +246,8 @@ export function BranchAdminView({
       });
 
       if (!result.success) {
-        setSubmissionError(result.message);
-        if (result.error === "PENDING_ORDER_EXISTS") {
-          void syncOrdersFromServer();
-        }
+        showToast(`Order submission failed: ${result.message}`, "error");
+        setIsSubmitting(false);
         return;
       }
 
@@ -298,9 +278,8 @@ export function BranchAdminView({
         `Order #${result.data?.orderNumber || "submitted"} confirmed and sent to Varavoor Factory!`,
         "success"
       );
-    } catch {
-      setSubmissionError("Could not confirm submission. Check Order Details before retrying.");
-      void syncOrdersFromServer();
+    } catch (err: any) {
+      showToast(`Submission error: ${err?.message || "Unexpected failure"}`, "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -406,13 +385,13 @@ export function BranchAdminView({
               WEEKLY STOCK REPLENISHMENT ORDER
             </h2>
             <p className="text-xs text-slate-400 font-medium mt-0.5">
-              Select crate requirements for parlour restock &bull; Dispatched from Varavoor Central Cold Storage
+              Select box requirements for parlour restock &bull; Dispatched from Varavoor Central Cold Storage
             </p>
           </div>
         </div>
 
         <div className="text-xs font-bold text-slate-500">
-          1 Crate = 10 Handcrafted Sticks
+          1 Box = 10 Handcrafted Sticks
         </div>
       </div>
 
@@ -436,7 +415,7 @@ export function BranchAdminView({
                 </p>
               )}
               <p className="text-xs text-amber-800 font-medium mt-1">
-                Varavoor Factory requires adjustments before approving this order. Review feedback, modify flavour crate quantities, and resubmit in Order Details.
+                Varavoor Factory requires adjustments before approving this order. Review feedback, modify flavour box quantities, and resubmit in Order Details.
               </p>
             </div>
           </div>
@@ -467,7 +446,7 @@ export function BranchAdminView({
               This branch already has an active replenishment order awaiting Varavoor Factory review. To maintain inventory integrity and prevent duplicate production runs, another order cannot be placed until the pending order is reviewed.
             </p>
             <p className="text-[11px] text-amber-700 mt-1 font-semibold">
-              Order Total: {pendingOrderTotalCrates || "—"} Crates &bull; Submitted: {activePendingOrder.submittedAt || "Recent"}
+              Order Total: {pendingOrderTotalCrates || "—"} Boxes &bull; Submitted: {activePendingOrder.submittedAt || "Recent"}
             </p>
           </div>
         </div>
@@ -479,14 +458,18 @@ export function BranchAdminView({
           <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-200 rounded-2xl mb-6">
             <AlertCircle className="w-8 h-8 text-amber-500 mx-auto mb-2" />
             <h3 className="text-sm font-bold text-slate-800">
-              {catalogStatus === "no_active_products"
-                ? "No Active Flavours in Catalog"
-                : "No Authoritative Database Products Available"}
+              {catalogStatus === "unassigned"
+                ? "No Flavours Assigned to This Branch"
+                : catalogStatus === "no_active_products"
+                  ? "No Active Flavours in Catalog"
+                  : "No Authoritative Database Products Available"}
             </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              {catalogStatus === "no_active_products"
-                ? "No active flavours are currently enabled in the factory catalog. Order submission is disabled until a Super Admin activates flavours."
-                : "Unable to load active products from the database catalog. Order submission is disabled until verified catalog records are available."}
+              {catalogStatus === "unassigned"
+                ? `Active flavours exist in the factory catalog, but none are assigned to ${assignedBranch?.name || "this branch"} yet. Ask a Super Admin to assign products in Branch Network → Products.`
+                : catalogStatus === "no_active_products"
+                  ? "No active flavours are currently enabled in the factory catalog. Order submission is disabled until a Super Admin activates flavours."
+                  : "Unable to load active products from the database catalog. Order submission is disabled until verified catalog records are available."}
             </p>
           </div>
         ) : (
@@ -510,7 +493,7 @@ export function BranchAdminView({
                     </div>
 
                     <p className="text-xs text-slate-500 font-medium mt-1">
-                      SKU: {prod.sku} &bull; 10 Sticks/Crate
+                      SKU: {prod.sku} &bull; 10 Sticks/Box
                     </p>
                   </div>
 
@@ -527,7 +510,7 @@ export function BranchAdminView({
                     <div className="w-12 text-center">
                       <span className="text-base font-black text-slate-900">{qty}</span>
                       <span className="block text-[10px] text-slate-400 font-bold uppercase leading-none">
-                        Crates
+                        Boxes
                       </span>
                     </div>
 
@@ -599,10 +582,10 @@ export function BranchAdminView({
           <div>
             <span className="text-xs text-slate-500 font-medium">Order Total:</span>{" "}
             <strong className="text-base font-black text-slate-900">
-              {totalCrates} Crates ({totalSticks} Sticks)
+              {totalCrates} Boxes ({totalSticks} Sticks)
             </strong>
             <span className="text-xs text-slate-400 font-medium ml-2">
-              &bull; {hasUnpricedProducts ? "Wholesale price missing for a selected flavour" : `Est. Wholesale Value: ₹${estimatedCost.toLocaleString("en-IN")}`}
+              &bull; Est. Wholesale Value: ₹{estimatedCost.toLocaleString("en-IN")}
             </span>
           </div>
 
@@ -623,11 +606,6 @@ export function BranchAdminView({
               </span>
             )}
 
-            {submissionError && (
-              <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">
-                {submissionError}
-              </p>
-            )}
             <button
               type="submit"
               id="btn-submit-branch-order"
@@ -676,7 +654,7 @@ export function BranchAdminView({
               INCOMING FACTORY DELIVERIES &amp; PHYSICAL RECEIVING
             </h2>
             <p className="text-xs text-slate-400 font-medium mt-0.5">
-              Verify incoming reefer van shipments against manifest and confirm physical crate counts
+              Verify incoming reefer van shipments against manifest and confirm physical box counts
             </p>
           </div>
         </div>
@@ -771,7 +749,7 @@ export function BranchAdminView({
                   </div>
 
                   <div className="mt-3 flex items-center justify-between text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                    <span>Allocation: <strong>{stopCrates} Crates</strong></span>
+                    <span>Allocation: <strong>{stopCrates} Boxes</strong></span>
                     <span>Reefer Temp: <strong>-18.4&deg;C Verified</strong></span>
                   </div>
 
@@ -896,17 +874,6 @@ export function BranchAdminView({
       userEmail={userEmail}
       activeSection={activeSection}
       onSectionChange={setActiveSection}
-      overview={activeSection === "DASHBOARD" ? {
-        heading: activeBranch?.name || "Branch operations",
-        description: "Order stock from Varavoor, track approval, and confirm incoming deliveries.",
-        action: activeCorrectionOrder ? "Review order correction" : activePendingOrder ? "Track current order" : "Prepare a stock order",
-        destination: activeCorrectionOrder || activePendingOrder ? "ORDER DETAILS" : "WEEKLY STOCK ORDER",
-        metric: {
-          label: "Shipments on record",
-          value: currentBranchDispatches.length,
-          detail: activeCorrectionOrder ? "An order needs your attention" : activePendingOrder ? "Your order is awaiting review" : "View handovers in Incoming Factory Delivery",
-        },
-      } : undefined}
     >
       {/* Super Admin Franchise Branch Switcher (Always accessible) */}
       {userRole === "super_admin" && availableBranches && availableBranches.length > 0 && (
@@ -991,8 +958,7 @@ export function BranchAdminView({
             </div>
 
             {/* Card 2: Weekly Stock Order Status */}
-            <button
-              type="button"
+            <div
               onClick={() => {
                 if (activeCorrectionOrder) {
                   setActiveSection("ORDER DETAILS");
@@ -1000,69 +966,68 @@ export function BranchAdminView({
                   setActiveSection("WEEKLY STOCK ORDER");
                 }
               }}
-              className="text-left bg-white rounded-2xl p-5 border border-rose-100 shadow-[0_10px_25px_-22px_#82264a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 hover:border-amber-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+              className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:border-amber-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
             >
-              <span>
-                <span className="flex items-center justify-between mb-3">
+              <div>
+                <div className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
                     Weekly Stock Order
                   </span>
-                  <span className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center group-hover:scale-105 transition-transform">
                     {activeCorrectionOrder ? (
                       <ClipboardCheck className="w-4 h-4 text-amber-600" />
                     ) : (
                       <ClipboardList className="w-4 h-4" />
                     )}
-                  </span>
-                </span>
-                <span className="text-xl font-black text-slate-900 tracking-tight block">
+                  </div>
+                </div>
+                <div className="text-xl font-black text-slate-900 tracking-tight">
                   {activeCorrectionOrder
                     ? activeCorrectionOrder.orderNumber
                     : activePendingOrder
-                    ? activePendingOrder.orderNumber
-                    : `${totalCrates} Crates Formulated`}
-                </span>
-                <span className="text-xs text-slate-600 font-medium mt-1 block">
+                      ? activePendingOrder.orderNumber
+                      : `${totalCrates} Boxes Formulated`}
+                </div>
+                <p className="text-xs text-slate-500 font-medium mt-1">
                   {activeCorrectionOrder
                     ? "Correction requested by factory — Click to review"
                     : activePendingOrder
-                    ? `Awaiting Varavoor factory approval (${pendingOrderTotalCrates || "—"} crates)`
-                    : "Formulate new replenishment order"}
-                </span>
-              </span>
-              <span className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-amber-800">
+                      ? `Awaiting Varavoor factory approval (${pendingOrderTotalCrates || "—"} boxes)`
+                      : "Formulate new replenishment order"}
+                </p>
+              </div>
+              <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-amber-800">
                 <span>{activeCorrectionOrder ? "Review & Correct Order" : "Configure Stock Order"}</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-              </span>
-            </button>
+              </div>
+            </div>
 
             {/* Card 3: Incoming Deliveries */}
-            <button
-              type="button"
+            <div
               onClick={() => setActiveSection("INCOMING FACTORY DELIVERY")}
-              className="text-left bg-white rounded-2xl p-5 border border-rose-100 shadow-[0_10px_25px_-22px_#82264a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 hover:border-sky-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+              className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:border-sky-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
             >
-              <span>
-                <span className="flex items-center justify-between mb-3">
+              <div>
+                <div className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
                     Incoming Factory Delivery
                   </span>
-                  <span className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-100 text-sky-700 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-100 text-sky-700 flex items-center justify-center group-hover:scale-105 transition-transform">
                     <Truck className="w-4 h-4" />
-                  </span>
-                </span>
-                <span className="text-xl font-black text-slate-900 tracking-tight block">
+                  </div>
+                </div>
+                <div className="text-xl font-black text-slate-900 tracking-tight">
                   {currentBranchDispatches.length} Shipments on Record
-                </span>
-                <span className="text-xs text-slate-600 font-medium mt-1 block">
-                  Track shipments sent from Varavoor
-                </span>
-              </span>
-              <span className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-sky-800">
+                </div>
+                <p className="text-xs text-slate-500 font-medium mt-1">
+                  Reefer cold-chain transportation (-18.4&deg;C verified)
+                </p>
+              </div>
+              <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-sky-800">
                 <span>View Shipments &amp; Receiving</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-              </span>
-            </button>
+              </div>
+            </div>
           </div>
 
           {/* Form, Order Details & Shipments combined on Dashboard */}
@@ -1090,10 +1055,6 @@ export function BranchAdminView({
             availableProducts={products}
           />
         </div>
-      )}
-
-      {activeSection === "DELIVERED ORDERS" && (
-        <DeliveredOrdersSection branchId={effectiveBranchId} />
       )}
 
       {/* 4. INCOMING FACTORY DELIVERY SECTION */}

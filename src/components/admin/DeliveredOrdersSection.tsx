@@ -11,7 +11,7 @@ type DeliveredOrdersSectionProps =
   | { branchId?: string; groupByBranch?: false };
 
 export function DeliveredOrdersSection({ branchId, groupByBranch }: DeliveredOrdersSectionProps) {
-  const { orders } = useAdmin();
+  const { orders, dispatches, syncDispatchesFromServer } = useAdmin();
   const [branches, setBranches] = useState<AuthoritativeBranchRecord[]>([]);
   const [branchError, setBranchError] = useState(false);
   const [isLoadingBranches, setIsLoadingBranches] = useState(Boolean(groupByBranch));
@@ -40,6 +40,16 @@ export function DeliveredOrdersSection({ branchId, groupByBranch }: DeliveredOrd
     return () => { cancelled = true; };
   }, [groupByBranch]);
 
+  useEffect(() => {
+    void syncDispatchesFromServer();
+  }, [syncDispatchesFromServer]);
+
+  const handedOffOrderIds = new Set(
+    dispatches.flatMap((trip) => trip.stops
+      .filter((stop) => !stop.receipt && (stop.status === "delivered" || stop.status === "partially-delivered"))
+      .map((stop) => stop.orderId)),
+  );
+
   const deliveredByBranch = new Map<string, typeof orders>();
   for (const order of orders) {
     if (order.status !== "delivered") continue;
@@ -51,7 +61,12 @@ export function DeliveredOrdersSection({ branchId, groupByBranch }: DeliveredOrd
   const selectedBranch = branches.find((branch) => branch.id === selectedBranchId);
   const visibleBranchId = groupByBranch ? selectedBranch?.id : branchId;
   const deliveredOrders = visibleBranchId ? deliveredByBranch.get(visibleBranchId) ?? [] : [];
-  const selectedOrder = deliveredOrders.find((order) => order.id === selectedOrderId);
+  const awaitingReceipt = orders.filter((order) =>
+    order.branchId === visibleBranchId &&
+    (order.status === "dispatched" || order.status === "ready-for-dispatch") &&
+    !order.receipt && handedOffOrderIds.has(order.id),
+  );
+  const selectedOrder = [...deliveredOrders, ...awaitingReceipt].find((order) => order.id === selectedOrderId);
   const showBranchCards = groupByBranch && !selectedBranch;
 
   return (
@@ -102,6 +117,25 @@ export function DeliveredOrdersSection({ branchId, groupByBranch }: DeliveredOrd
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All branches
               </button>
               <h3 className="text-sm font-bold text-slate-900">{selectedBranch.name}</h3>
+            </div>
+          )}
+          {awaitingReceipt.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <h3 className="text-sm font-bold text-amber-950">Awaiting physical receipt</h3>
+              <p className="mt-1 text-xs text-amber-900">
+                Delivery Staff recorded the handover. Confirm the shipment in the branch’s Incoming Factory Delivery section to complete the order. The commercial invoice is available now.
+              </p>
+              <ul className="mt-3 space-y-2">
+                {awaitingReceipt.map((order) => (
+                  <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+                    <span className="text-sm font-bold text-slate-900">{order.orderNumber}</span>
+                    <button type="button" onClick={() => setSelectedOrderId(order.id)}
+                      className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-800">
+                      Order details and invoice
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {deliveredOrders.length === 0 ? (

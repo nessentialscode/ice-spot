@@ -1,0 +1,103 @@
+/* Use the public catalogue accents on white operational surfaces. */
+.admin-portal {
+  --admin-ink: #35213e;
+  --admin-accent-ink: #822146;
+  --admin-accent: var(--catalogue-rose);
+  --admin-accent-tint: color-mix(in srgb, var(--admin-accent) 13%, white);
+  --admin-line: #ede4ee;
+  --admin-shadow: 0 12px 30px -21px #43204f40;
+  --admin-stripe: linear-gradient(90deg, var(--catalogue-rose) 0 33%, var(--catalogue-yellow) 33% 66%, var(--catalogue-blue) 66%);
+  background: #fcfbfd;
+}
+.admin-portal[data-portal-role="amber"] {
+  --admin-accent-ink: #624600;
+  --admin-accent: var(--catalogue-yellow);
+}
+.admin-portal[data-portal-role="sky"] {
+  --admin-accent-ink: #125565;
+  --admin-accent: var(--catalogue-blue);
+}
+
+.admin-topbar,
+.admin-footer {
+  background: #fff;
+  border-color: var(--admin-line);
+}
+.admin-role-chip,
+.admin-account-chip {
+  border: 1px solid color-mix(in srgb, var(--admin-accent) 34%, white);
+  background: var(--admin-accent-tint);
+  color: var(--admin-accent-ink);
+}
+.admin-exit {
+  background: #fff;
+  border-color: var(--admin-line);
+  color: #9b234d;
+}
+.admin-exit:hover { background: #fff0f5; }
+.admin-sidebar {
+  border-right: 1px solid var(--admin-line);
+  background: var(--admin-stripe) top / 100% 4px no-repeat, #fff;
+  color: var(--admin-ink);
+}
+.admin-sidebar-rule { border-color: var(--admin-line); }
+.admin-sidebar-action { border-color: var(--admin-line); color: var(--catalogue-plum); }
+.admin-sidebar-action:hover,
+.admin-nav-item:hover { background: #f7f2f8; }
+.admin-nav-icon { color: #72627a; }
+.admin-nav-item[aria-current="page"] {
+  background: var(--admin-accent-tint);
+  box-shadow: inset 3px 0 var(--admin-accent);
+  color: var(--admin-accent-ink);
+}
+.admin-nav-item[aria-current="page"] .admin-nav-icon { color: inherit; }
+.admin-portal :is(.admin-nav-item, .admin-sidebar-action, .admin-primary, .admin-exit):focus-visible {
+  outline: 2px solid var(--catalogue-plum);
+  outline-offset: 3px;
+}
+
+.admin-overview {
+  background: #fff;
+  border: 1px solid var(--admin-line);
+  color: var(--admin-ink);
+  box-shadow: var(--admin-shadow);
+}
+.admin-overview::before,
+.admin-overview::after {
+  position: absolute;
+  pointer-events: none;
+  content: "";
+}
+.admin-overview::before {
+  inset: 0 0 0 48%;
+  z-index: -1;
+  background: var(--catalogue-waves) center / 100% 100% no-repeat;
+  mask-image: linear-gradient(90deg, transparent, #000);
+  opacity: .32;
+}
+.admin-overview::after {
+  inset: 0 0 auto;
+  height: 4px;
+  background: var(--admin-stripe);
+}
+.admin-overview-kicker { color: var(--admin-accent-ink); }
+.admin-overview-metric {
+  border: 1px solid color-mix(in srgb, var(--admin-accent) 35%, white);
+  background: #fffffff2;
+}
+.admin-primary { background: var(--catalogue-plum); color: #fff; }
+.admin-primary:hover { background: #562b64; }
+
+.admin-sign-in {
+  background: radial-gradient(ellipse at 16% 100%, #eaf8fa, transparent 47%),
+    radial-gradient(ellipse at 93% 14%, #fdf1f6, transparent 45%), #fcfbfd;
+}
+.admin-sign-in-card {
+  border-color: var(--admin-line);
+  box-shadow: var(--admin-shadow);
+}
+.admin-brand-stripe { background: var(--admin-stripe); }
+
+@media (max-width: 767px) {
+  .admin-overview::before { inset-inline-start: 62%; }
+}

@@ -49,10 +49,10 @@ export function downloadInvoiceDocument(
           <td style="padding: 10px 12px; font-weight: 600; color: #1e293b;">${index + 1}</td>
           <td style="padding: 10px 12px;">
             <div style="font-weight: 700; color: #0f172a;">${item.productName}</div>
-            <div style="font-size: 11px; color: #64748b; font-family: monospace;">${item.sku} &bull; 10 Sticks/Crate</div>
+            <div style="font-size: 11px; color: #64748b; font-family: monospace;">${item.sku} &bull; 10 Sticks/Box</div>
           </td>
           <td style="padding: 10px 12px; text-align: center; font-weight: 700; color: #334155;">
-            ${crates} Crates (${sticks} sticks)
+            ${crates} Boxes (${sticks} sticks)
           </td>
           <td style="padding: 10px 12px; text-align: right; color: #334155; font-family: monospace;">
             ₹${unitPrice}

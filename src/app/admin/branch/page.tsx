@@ -25,7 +25,7 @@ export default async function BranchAdminPage({ searchParams }: BranchAdminPageP
     const supabase = await createServerSupabaseClient();
     const { data: dbProducts, error: dbProductsErr } = await supabase
       .from("products")
-      .select("id, sku, name, description, is_active, selling_price")
+      .select("id, sku, name, description, unit, selling_price, is_active")
       .eq("is_active", true)
       .order("display_order", { ascending: true });
 
@@ -33,10 +33,30 @@ export default async function BranchAdminPage({ searchParams }: BranchAdminPageP
       console.warn("[BranchAdminPage] Error fetching database products:", dbProductsErr.message);
     }
 
+    let assignedProductIds: string[] | null = null;
+    let assignErr: { code?: string; message: string } | null = null;
+    if (!dbProductsErr && resolution.branch?.id) {
+      const assignRes = await supabase
+        .from("branch_products")
+        .select("product_id")
+        .eq("branch_id", resolution.branch.id)
+        .eq("is_assigned", true);
+
+      assignErr = assignRes.error;
+      assignedProductIds = assignRes.error
+        ? null
+        : (assignRes.data || []).map((r: any) => r.product_id);
+      if (assignErr) {
+        console.warn("[BranchAdminPage] Error fetching branch_products:", assignErr.message);
+      }
+    }
+
     const catalogResolution = resolveBranchCatalogState({
       dbProducts: dbProducts || null,
       productsError: dbProductsErr,
       branchId: resolution.branch?.id,
+      assignedProductIds,
+      assignmentsError: assignErr,
     });
     products = catalogResolution.products;
     catalogStatus = catalogResolution.status;
@@ -77,12 +97,12 @@ export default async function BranchAdminPage({ searchParams }: BranchAdminPageP
           : new Date(pendingData.created_at);
         const formattedDate = !isNaN(submittedDate.getTime())
           ? submittedDate.toLocaleDateString("en-IN", {
-              year: "numeric",
-              month: "2-digit",
-              day: "2-digit",
-              hour: "2-digit",
-              minute: "2-digit",
-            })
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
           : "Recent";
 
         initialPendingOrder = {

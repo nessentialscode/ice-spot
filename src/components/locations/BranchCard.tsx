@@ -1,5 +1,4 @@
 import React from "react";
-import Link from "next/link";
 import { Branch } from "@/types";
 
 interface BranchCardProps {
@@ -18,6 +17,8 @@ export default function BranchCard({ branch }: BranchCardProps) {
     badgeClass = "status-confirmed";
   }
 
+  const mapQuery = branch.mapQuery?.replaceAll("+", " ") ?? [branch.name, branch.location].join(", ");
+  const mapUrl = "https://maps.google.com/?q=" + encodeURIComponent(mapQuery);
   const isOpen = branch.isOpen ?? (branch.status !== "candidate");
 
   return (
@@ -45,9 +46,10 @@ export default function BranchCard({ branch }: BranchCardProps) {
           📍 {branch.district}
           {branch.subRegion ? ` • ${branch.subRegion === "coastal" ? "Coastal" : "Town"}` : ""}
         </span>
-        <Link href={`/contact?branch=${encodeURIComponent(branch.name)}`} className="branch-link">
-          View Details &rarr;
-        </Link>
+        <a href={mapUrl} target="_blank" rel="noopener noreferrer" className="branch-link"
+          aria-label={"Get directions to " + branch.name}>
+          Get Directions <span aria-hidden="true">↗</span>
+        </a>
       </div>
     </div>
   );

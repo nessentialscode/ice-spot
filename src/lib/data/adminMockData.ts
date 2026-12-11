@@ -16,7 +16,7 @@ export const INITIAL_ADMIN_PRODUCTS: AdminProduct[] = [
     name: f.name,
     sku: `SKU-STK-${(idx + 1).toString().padStart(3, "0")}`,
     category: f.category || "Fruit Ice Stick",
-    packType: "Crate (24 Sticks)",
+    packType: "Box (24 Sticks)",
     unitsPerPack: 24,
     imageUrl: f.stickImg || "/assets/sticks/stick_strawberry.png",
     color: f.color || "#D83162",

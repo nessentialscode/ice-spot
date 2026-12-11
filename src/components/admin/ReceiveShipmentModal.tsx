@@ -190,7 +190,7 @@ export function ReceiveShipmentModal({
           <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-2xl text-blue-900 text-xs flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" />
             <p>
-              Please count individual crates and sticks before confirming receipt. Any missing or broken sticks will be recorded on the factory discrepancy register for audit and replacement credit.
+              Please count individual boxes and sticks before confirming receipt. Any missing or broken sticks will be recorded on the factory discrepancy register for audit and replacement credit.
             </p>
           </div>
 

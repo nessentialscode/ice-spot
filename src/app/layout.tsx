@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./public-theme.css";
 import { OrderModalProvider } from "@/context/OrderModalContext";
 
 export const metadata: Metadata = {

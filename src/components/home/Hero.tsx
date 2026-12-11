@@ -4,7 +4,7 @@ import SticksWheel from "./SticksWheel";
 
 export default function Hero() {
   return (
-    <section className="hero-section" id="heroSection">
+    <section className="hero-section menu-hero" id="heroSection">
       {/* Giant Low-Opacity Background Wordmark for Depth */}
       <div className="hero-watermark" aria-hidden="true">
         Icespot
@@ -31,63 +31,28 @@ export default function Hero() {
         />
       </div>
 
-      <div className="floating-decor decor-almonds-bottom-left" aria-hidden="true">
-        <Image
-          src="/assets/floating-almonds.png"
-          alt=""
-          width={220}
-          height={220}
-          priority
-        />
-      </div>
-
-      <div className="floating-decor decor-strawberry-bottom-right" aria-hidden="true">
-        <Image
-          src="/assets/floating-strawberry.png"
-          alt=""
-          width={170}
-          height={170}
-          priority
-        />
-      </div>
-
-      {/* Mobile-Only Flowing Subtle Fruits Aligned with Drip Divider */}
-      <div className="hero-mobile-flowing-fruits" aria-hidden="true">
-        <div className="mobile-fruit-strawberry">
-          <Image
-            src="/assets/floating-strawberry-slice.png"
-            alt=""
-            width={160}
-            height={160}
-            priority
-          />
-        </div>
-        <div className="mobile-fruit-kiwi">
-          <Image
-            src="/assets/floating-kiwi-slice.png"
-            alt=""
-            width={160}
-            height={160}
-            priority
-          />
-        </div>
-        <span className="mobile-fruit-drop drop-1" />
-        <span className="mobile-fruit-drop drop-2" />
-        <span className="mobile-fruit-drop drop-3" />
-        <span className="mobile-fruit-drop drop-4" />
-      </div>
-
       {/* Ten Ice Cream Sticks Circular Attraction */}
       <SticksWheel />
 
-      {/* Hero Typography Block */}
-      <div className="hero-content">
-        <h1 className="hero-headline" id="heroHeadline">
-          Indulge in Creamy Delights
+      <div className="catalogue-orchard">
+        <Image
+          className="orchard-illustration"
+          src="/assets/menu-candy/orchard-coconut-harvest.webp"
+          alt=""
+          width={368}
+          height={456}
+        />
+        <h1 className="orchard-caption">
+          <span>Handpicked pure, farm-fresh fruits</span>{" "}
+          <span>with care to every bite</span>
         </h1>
-        <p className="hero-subtitle" id="heroSubtitle">
-          10 Signature Handcrafted Sticks &bull; Live in Freshness
-        </p>
+        <Image
+          className="orchard-illustration"
+          src="/assets/menu-candy/orchard-fruit-harvest.webp"
+          alt=""
+          width={261}
+          height={495}
+        />
       </div>
     </section>
   );

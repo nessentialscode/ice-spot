@@ -16,6 +16,7 @@
     "next": "^15.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "read-excel-file": "9.3.14",
     "server-only": "^0.0.1"
   },
   "devDependencies": {
@@ -24,6 +25,7 @@
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "autoprefixer": "^10.4.20",
+    "fflate": "0.8.3",
     "pg-mem": "^3.0.14",
     "postcss": "^8.5.3",
     "supabase": "^2.122.0",

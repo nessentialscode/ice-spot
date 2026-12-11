@@ -4623,7 +4623,7 @@ button {
 
 
 
-  /* Contact / Location Section: Mobile mode only - keep only 'Ice Spot Varavoor' title and map */
+  /* Compact contact heading for small screens */
 
   .contact-title-desktop {
 
@@ -4650,36 +4650,6 @@ button {
     margin-bottom: 18px;
 
     letter-spacing: -0.3px;
-
-  }
-
-
-
-  .contact-card-box {
-
-    background: transparent !important;
-
-    box-shadow: none !important;
-
-    border: none !important;
-
-    padding: 0 !important;
-
-    margin-bottom: 0 !important;
-
-  }
-
-
-
-  .contact-card-box .section-tag,
-
-  .contact-card-box p,
-
-  .contact-card-box .contact-info-list,
-
-  .contact-card-box .contact-actions {
-
-    display: none !important;
 
   }
 
@@ -4917,3 +4887,141 @@ button {
 
 
 
+
+/* Kerala menu: plum cover, cream backdrop, and bright candy accents. */
+.menu-hero {
+  background:
+    radial-gradient(ellipse at 50% 52%, #9848a7 0%, transparent 54%),
+    radial-gradient(ellipse at 88% 88%, #9e3c94 0%, transparent 45%),
+    #452057;
+  overflow: hidden;
+}
+
+.menu-hero .hero-headline {
+  color: #fff2ba;
+  font-family: Georgia, serif;
+  font-size: clamp(1.85rem, 4vw, 3.4rem);
+}
+
+.menu-hero .hero-subtitle { color: #f9e9ff; }
+.menu-hero .wheel-aura-glow {
+  background: radial-gradient(closest-side, #f3a2e459, #a968b52e, transparent);
+}
+.menu-hero .sticks-wheel-stage {
+  width: min(93vw, 1060px);
+  height: auto;
+  aspect-ratio: 1;
+  flex: none;
+}
+.menu-hero .stick-item {
+  width: 13.5%;
+  height: 28.5%;
+  translate: -50% -50%;
+}
+.menu-hero .stick-product-img {
+  scale: 1.30;
+}
+.menu-hero .stick-item:is(:hover, :focus-visible, .is-selected) {
+  transform: scale(1.035);
+}
+.menu-hero .sticks-wheel-stage.has-active .wheel-center-wordmark { opacity: 0; }
+.menu-hero .stick-floating-tooltip { rotate: var(--pack-angle, 0deg); }
+.menu-hero .stick-item:focus-visible .stick-product-img {
+  filter: drop-shadow(0 0 5px #fff4a1) drop-shadow(0 0 13px var(--stick-glow));
+}
+.menu-hero + .dripping-divider-wrap { filter: hue-rotate(-75deg) saturate(.65); }
+
+.menu-showcase {
+  background:
+    radial-gradient(ellipse at 2% 10%, #f5c2db 0%, transparent 38%),
+    radial-gradient(ellipse at 98% 53%, #b8e9eb 0%, transparent 40%),
+    radial-gradient(ellipse at 72% 100%, #fff0ab 0%, transparent 37%),
+    #fffaf5;
+}
+
+.menu-showcase .showcase-title,
+.menu-showcase .hub-title { color: #532363; }
+.menu-showcase .showcase-title { font-family: Georgia, serif; }
+.menu-showcase .showcase-subtitle { color: #604862; }
+.menu-showcase .semicircle-stage { touch-action: pan-y; }
+.menu-showcase .semicircle-viewport {
+  height: clamp(505px, 43vw, 580px);
+  isolation: isolate;
+}
+.menu-showcase .showcase-item { margin-left: 0; }
+.menu-showcase .is-center-item .showcase-card { transform: scale(1.12); }
+.menu-showcase .showcase-product-img { filter: drop-shadow(0 10px 13px #43205036); }
+.menu-showcase .is-center-item .showcase-product-img {
+  filter: drop-shadow(0 10px 13px #43205050) drop-shadow(0 0 20px var(--flv-glow));
+}
+.menu-showcase .is-center-item .showcase-label-chip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%);
+}
+.menu-showcase .showcase-label-chip { background: #4c2459; }
+.menu-showcase .showcase-hub-card { border-color: #e9d6eb; }
+.menu-showcase .hub-description { color: #532363; font-size: 1.15rem; font-weight: 800; }
+.menu-showcase .btn-card-inquire { background: #652b78; }
+.menu-showcase :is(.showcase-nav-arrow, .showcase-item, .btn-card-inquire):focus-visible {
+  outline: 3px solid #6d327d;
+  outline-offset: 3px;
+}
+.menu-category-switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .5rem;
+  margin-top: 1.2rem;
+}
+.menu-category-switch button {
+  border: 1px solid #dec9e1;
+  background: #fffaf5;
+  color: #532363;
+  border-radius: 999px;
+  padding: .5rem 1rem;
+  font-size: .9rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.menu-category-switch button[aria-pressed="true"] {
+  background: #612971;
+  color: #fff;
+  border-color: #612971;
+}
+.menu-product-picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+  margin: 1.25rem auto 0;
+  color: #532363;
+  font-size: .86rem;
+  font-weight: 650;
+}
+.menu-product-picker select {
+  max-width: 100%;
+  border: 1px solid #dec9e1;
+  border-radius: .6rem;
+  background: white;
+  padding: .45rem .7rem;
+}
+.menu-product-picker > span { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1024px) {
+  .menu-hero { height: auto; }
+  .menu-showcase .semicircle-viewport { height: 490px; }
+}
+
+@media (max-width: 768px) {
+  .menu-hero { padding: 96px 0 56px; }
+  .menu-hero .sticks-wheel-stage { width: min(96vw, 520px); max-width: none; transform: none; }
+  .menu-showcase .semicircle-viewport { height: 410px; }
+  .menu-hero .wheel-center-hub .hub-badge { max-width: 128px; white-space: normal; }
+  .menu-showcase .showcase-header { margin-bottom: .5rem; }
+}
+
+@media (max-width: 480px) {
+  .menu-showcase .semicircle-viewport { height: 365px; }
+}

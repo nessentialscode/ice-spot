@@ -43,9 +43,9 @@ export default function ContactPage() {
   };
 
   return (
-    <div className="bg-[#FAF9F6]">
+    <div className="public-page">
       {/* Contact Hero Header */}
-      <section className="relative px-6 pt-28 pb-10 md:pt-32 md:pb-20 text-center bg-[radial-gradient(ellipse_140%_120%_at_50%_20%,#F55D85_0%,#E22F62_42%,#C91D4C_72%,#BD1F49_100%)] text-white overflow-hidden">
+      <section className="relative px-6 pt-28 pb-10 md:pt-32 md:pb-20 text-center public-page-hero text-white overflow-hidden">
 
         <div className="relative max-w-3xl mx-auto z-10">
           <span className="inline-block text-xs uppercase tracking-widest font-extrabold bg-white/20 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/30 mb-4 shadow-sm">
@@ -64,15 +64,15 @@ export default function ContactPage() {
 
       {/* Online Enquiry Form Section */}
       <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="bg-white rounded-3xl p-8 md:p-12 shadow-sm border border-rose-100">
+        <div className="public-panel rounded-3xl p-6 md:p-12 border">
           <div className="text-center max-w-xl mx-auto mb-8">
-            <span className="text-xs uppercase tracking-widest font-extrabold text-[#D83162] bg-rose-50 px-3.5 py-1 rounded-full">
+            <span className="section-tag">
               Direct Factory Inquiry
             </span>
-            <h2 className="text-2xl md:text-3xl font-extrabold text-[#6D0C27] mt-3 mb-2">
+            <h2 className="text-2xl md:text-3xl font-extrabold public-panel-title mt-3 mb-2">
               Send an Official Enquiry
             </h2>
-            <p className="text-gray-600 text-sm">
+            <p className="public-muted text-sm">
               Fill in your details below and immediately connect with our Varavoor team on WhatsApp or submit for follow-up.
             </p>
           </div>
@@ -105,7 +105,7 @@ export default function ContactPage() {
                     placeholder="Enter full name"
                     value={formState.name}
                     onChange={(e) => setFormState({ ...formState, name: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#D83162] focus:border-transparent text-sm"
+                    className="public-field w-full px-4 py-3 rounded-xl border text-sm"
                   />
                 </div>
                 <div>
@@ -119,7 +119,7 @@ export default function ContactPage() {
                     placeholder="+91 98765 43210"
                     value={formState.phone}
                     onChange={(e) => setFormState({ ...formState, phone: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#D83162] focus:border-transparent text-sm"
+                    className="public-field w-full px-4 py-3 rounded-xl border text-sm"
                   />
                 </div>
               </div>
@@ -135,7 +135,7 @@ export default function ContactPage() {
                     placeholder="you@domain.com"
                     value={formState.email}
                     onChange={(e) => setFormState({ ...formState, email: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#D83162] focus:border-transparent text-sm"
+                    className="public-field w-full px-4 py-3 rounded-xl border text-sm"
                   />
                 </div>
                 <div>
@@ -146,7 +146,7 @@ export default function ContactPage() {
                     id="enquiryType"
                     value={formState.enquiryType}
                     onChange={(e) => setFormState({ ...formState, enquiryType: e.target.value as any })}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#D83162] focus:border-transparent text-sm bg-white"
+                    className="public-field w-full px-4 py-3 rounded-xl border text-sm bg-white"
                   >
                     <option value="franchise">Franchise Partnership</option>
                     <option value="bulk_order">Event / Bulk Ice Cream Order</option>
@@ -166,14 +166,14 @@ export default function ContactPage() {
                   placeholder="Share details about your requirement, location, or inquiry..."
                   value={formState.message}
                   onChange={(e) => setFormState({ ...formState, message: e.target.value })}
-                  className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#D83162] focus:border-transparent text-sm"
+                  className="public-field w-full px-4 py-3 rounded-xl border text-sm"
                 ></textarea>
               </div>
 
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-3.5 px-6 rounded-xl font-bold text-white bg-gradient-to-r from-[#D83162] to-[#B51B47] hover:from-[#B51B47] hover:to-[#6D0C27] disabled:opacity-75 disabled:cursor-not-allowed shadow-lg shadow-rose-900/20 transition-all duration-200 text-sm flex items-center justify-center gap-2"
+                className="public-submit w-full py-3.5 px-6 rounded-xl font-bold disabled:opacity-75 disabled:cursor-not-allowed transition-colors duration-200 text-sm flex items-center justify-center gap-2"
               >
                 <span>{isSubmitting ? "⏳ Saving Enquiry..." : "💬 Submit & Chat on WhatsApp"}</span>
               </button>

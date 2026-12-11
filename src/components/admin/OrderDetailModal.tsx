@@ -367,7 +367,7 @@ export function OrderDetailModal({
                 </h3>
                 {isSuperAdmin && isPendingReview && (
                   <span className="text-[11px] text-[#D83162] font-semibold">
-                    * Adjust approved crates if factory stock is insufficient
+                    * Adjust approved boxes if factory stock is insufficient
                   </span>
                 )}
               </div>
@@ -381,7 +381,7 @@ export function OrderDetailModal({
                       <th className="px-3 py-2.5 text-right">Requested</th>
                       <th className="px-3 py-2.5 text-center">Factory Stock</th>
                       <th className="px-4 py-2.5 text-right">
-                        {isSuperAdmin && isPendingReview ? "Approved Crates" : "Approved Units"}
+                        {isSuperAdmin && isPendingReview ? "Approved Boxes" : "Approved Units"}
                       </th>
                     </tr>
                   </thead>
@@ -454,7 +454,7 @@ export function OrderDetailModal({
                               </div>
                             ) : (
                               <span>
-                                {it.approvedPacks || it.requestedPacks} crates (
+                                {it.approvedPacks || it.requestedPacks} boxes (
                                 {it.approvedUnits || it.requestedUnits} units)
                               </span>
                             )}
@@ -748,7 +748,7 @@ export function OrderDetailModal({
                 setCorrectionNoteInput(e.target.value);
                 if (modalActionError) setModalActionError(null);
               }}
-              placeholder="e.g. Please reduce Mango crates to 4 or select Guava substitution..."
+              placeholder="e.g. Please reduce Mango boxes to 4 or select Guava substitution..."
               className="w-full text-xs p-3 border border-slate-200 rounded-xl mb-4 focus:outline-none focus:ring-1 focus:ring-amber-500 disabled:bg-slate-100 disabled:cursor-not-allowed"
             />
             <div className="flex justify-end gap-2">
@@ -796,7 +796,7 @@ export function OrderDetailModal({
               rows={4}
               value={amendmentNoteInput}
               onChange={(e) => setAmendmentNoteInput(e.target.value)}
-              placeholder="Explain required changes: e.g. Add 2 Crates of Sweet Strawberry due to catering booking..."
+              placeholder="Explain required changes: e.g. Add 2 Boxes of Sweet Strawberry due to catering booking..."
               className="w-full text-xs p-3 border border-slate-200 rounded-xl mb-4 focus:outline-none focus:ring-1 focus:ring-[#D83162]"
             />
             <div className="flex justify-end gap-2">

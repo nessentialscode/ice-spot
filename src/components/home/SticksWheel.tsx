@@ -2,15 +2,16 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Image from "next/image";
-import { FLAVOURS } from "@/lib/data/flavours";
-import { Flavour } from "@/types";
+import { FEATURED_MENU_PRODUCTS, type MenuProduct } from "@/lib/data/menu-products";
+
+const WHEEL_RADIUS_PERCENT = 36.5;
 
 export default function SticksWheel() {
-  const [activeFlavour, setActiveFlavour] = useState<Flavour | null>(null);
+  const [activeFlavour, setActiveFlavour] = useState<MenuProduct | null>(null);
   const resetTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
-  const handleActivate = (flavour: Flavour) => {
+  const handleActivate = (flavour: MenuProduct) => {
     if (resetTimeoutRef.current) {
       clearTimeout(resetTimeoutRef.current);
       resetTimeoutRef.current = null;
@@ -45,7 +46,7 @@ export default function SticksWheel() {
       ref={stageRef}
       className={`sticks-wheel-stage ${activeFlavour ? "has-active" : ""}`}
       id="sticksWheelStage"
-      aria-label="Ten signature Icespot ice cream sticks arranged in a circle"
+      aria-label="Featured IceSpot flavours arranged in a circle"
     >
       {/* Subtle Icespot Wordmark & Aura Behind Sticks */}
       <div className="wheel-backdrop-aura" aria-hidden="true">
@@ -74,39 +75,37 @@ export default function SticksWheel() {
               : undefined
           }
         >
-          {activeFlavour ? activeFlavour.name : "Artisanal Sticks"}
+          {activeFlavour ? activeFlavour.name : "Explore the menu"}
         </span>
         <p className="hub-desc" id="hubDesc">
-          {activeFlavour ? activeFlavour.tagline : "Hover or tap any stick to explore"}
+          {activeFlavour ? `${activeFlavour.category} · ₹${activeFlavour.price}` : "Hover or tap a flavour"}
         </p>
       </div>
 
       {/* The 10 Interactive Ice Cream Sticks */}
       <div className="sticks-ring" id="sticksRing">
-        {FLAVOURS.map((item, idx) => {
+        {FEATURED_MENU_PRODUCTS.map((item, idx) => {
+          const angle = idx * (360 / FEATURED_MENU_PRODUCTS.length);
+          const radians = (angle * Math.PI) / 180;
+          const left = Math.round((50 + Math.sin(radians) * WHEEL_RADIUS_PERCENT) * 1000) / 1000;
+          const top = Math.round((50 - Math.cos(radians) * WHEEL_RADIUS_PERCENT) * 1000) / 1000;
           const isSelected = activeFlavour?.id === item.id;
           return (
             <div
               key={item.id}
               className={`stick-item ${isSelected ? "is-selected" : ""}`}
               id={`stick-${item.id}`}
-              data-index={idx}
-              data-flavor={item.name}
-              data-tagline={item.tagline}
-              data-color={item.color}
-              data-glow={item.glow}
               style={{
-                left: item.position.left,
-                top: item.position.top,
-                width: item.position.width,
-                height: item.position.height,
-                // Pass CSS variables
+                left: `${left}%`,
+                top: `${top}%`,
+                rotate: `${angle}deg`,
+                ["--pack-angle" as string]: `${-angle}deg`,
                 ["--stick-color" as string]: item.color,
-                ["--stick-glow" as string]: item.glow,
+                ["--stick-glow" as string]: `${item.color}aa`,
               }}
               role="button"
               tabIndex={0}
-              aria-label={`${item.name}: ${item.tagline}`}
+              aria-label={`${item.name}, ${item.category}`}
               onMouseEnter={() => handleActivate(item)}
               onMouseLeave={handleDeactivate}
               onFocus={() => handleActivate(item)}
@@ -121,12 +120,12 @@ export default function SticksWheel() {
                   handleActivate(item);
                 } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
                   e.preventDefault();
-                  const nextFlavour = FLAVOURS[(idx + 1) % FLAVOURS.length];
+                  const nextFlavour = FEATURED_MENU_PRODUCTS[(idx + 1) % FEATURED_MENU_PRODUCTS.length];
                   handleActivate(nextFlavour);
                   document.getElementById(`stick-${nextFlavour.id}`)?.focus();
                 } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
                   e.preventDefault();
-                  const prevFlavour = FLAVOURS[(idx - 1 + FLAVOURS.length) % FLAVOURS.length];
+                  const prevFlavour = FEATURED_MENU_PRODUCTS[(idx - 1 + FEATURED_MENU_PRODUCTS.length) % FEATURED_MENU_PRODUCTS.length];
                   handleActivate(prevFlavour);
                   document.getElementById(`stick-${prevFlavour.id}`)?.focus();
                 }
@@ -134,11 +133,11 @@ export default function SticksWheel() {
             >
               <div className="stick-hit-area">
                 <Image
-                  src={item.stickImg}
-                  alt={`${item.name} ice cream stick`}
+                  src={item.image}
+                  alt=""
                   className="stick-product-img"
-                  width={220}
-                  height={320}
+                  width={298}
+                  height={560}
                   priority
                   draggable={false}
                 />

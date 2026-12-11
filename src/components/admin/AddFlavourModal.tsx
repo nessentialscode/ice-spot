@@ -176,7 +176,7 @@ export function AddFlavourModal({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                Packaging Crate Type
+                Packaging Box Type
               </label>
               <select
                 value={packType}
@@ -188,7 +188,7 @@ export function AddFlavourModal({
                 }}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D83162] text-sm bg-white font-medium"
               >
-                <option value="Box of 10 Sticks">Box of 10 Sticks (Standard Crate)</option>
+                <option value="Box of 10 Sticks">Box of 10 Sticks</option>
                 <option value="Box of 24 Sticks">Box of 24 Sticks (Bulk Master Box)</option>
                 <option value="Box of 12 Sticks">Box of 12 Sticks</option>
                 <option value="Tub 5 Litres">Tub 5 Litres (Parlour Scoop)</option>
@@ -197,7 +197,7 @@ export function AddFlavourModal({
           </div>
 
           <label className="block text-[11px] font-bold text-slate-500">
-            Wholesale price per crate (₹)
+            Wholesale price per box (₹)
             <input
               type="number"
               required
@@ -214,7 +214,7 @@ export function AddFlavourModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                Units Per Crate
+                Units Per Box
               </label>
               <input
                 type="number"

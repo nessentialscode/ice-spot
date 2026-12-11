@@ -10,9 +10,9 @@ export const metadata = {
 
 export default function LocationsPage() {
   return (
-    <div className="bg-[#FAF9F6]">
+    <div className="public-page">
       {/* Locations Hero Banner */}
-      <section className="relative px-6 pt-28 pb-10 md:pt-32 md:pb-20 text-center bg-[radial-gradient(ellipse_140%_120%_at_50%_20%,#F55D85_0%,#E22F62_42%,#C91D4C_72%,#BD1F49_100%)] text-white overflow-hidden">
+      <section className="relative px-6 pt-28 pb-10 md:pt-32 md:pb-20 text-center public-page-hero text-white overflow-hidden">
 
         <div className="relative max-w-3xl mx-auto z-10">
           <span className="inline-block text-xs uppercase tracking-widest font-extrabold bg-white/20 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/30 mb-4 shadow-sm">
@@ -30,7 +30,7 @@ export default function LocationsPage() {
       <DripDivider />
 
       <div className="py-8">
-        <BranchDirectory showIntro={false} />
+        <BranchDirectory />
       </div>
     </div>
   );

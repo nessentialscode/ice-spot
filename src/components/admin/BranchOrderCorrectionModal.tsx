@@ -151,7 +151,7 @@ export function BranchOrderCorrectionModal({
   // Resubmit handler
   const handleResubmit = async () => {
     if (totalCalculatedCrates === 0) {
-      setErrorMessage("At least one crate must be ordered to resubmit.");
+      setErrorMessage("At least one box must be ordered to resubmit.");
       return;
     }
 
@@ -301,7 +301,7 @@ export function BranchOrderCorrectionModal({
                 </div>
               ) : (
                 <p className="text-xs text-amber-800 font-medium">
-                  Please adjust your product crate quantities or requested delivery date below and click &quot;Resubmit for Review&quot;.
+                  Please adjust your product box quantities or requested delivery date below and click &quot;Resubmit for Review&quot;.
                 </p>
               )}
             </div>
@@ -355,8 +355,8 @@ export function BranchOrderCorrectionModal({
               </span>
               <span className="text-[11px] font-bold text-slate-500">
                 {isCorrectionReq
-                  ? `${totalCalculatedCrates} Crates Total (${totalCalculatedSticks} sticks)`
-                  : `${order.items.reduce((s, it) => s + (it.requestedPacks || 0), 0)} Crates Requested`}
+                  ? `${totalCalculatedCrates} Boxes Total (${totalCalculatedSticks} sticks)`
+                  : `${order.items.reduce((s, it) => s + (it.requestedPacks || 0), 0)} Boxes Requested`}
               </span>
             </div>
 
@@ -376,7 +376,7 @@ export function BranchOrderCorrectionModal({
                         {item.productName}
                       </div>
                       <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                        {item.sku} &bull; 10 Sticks / Crate
+                        {item.sku} &bull; 10 Sticks / Box
                       </div>
                     </div>
 
@@ -399,7 +399,7 @@ export function BranchOrderCorrectionModal({
                             onChange={(e) => handleDirectInput(item.productId, e.target.value)}
                             disabled={isSubmitting}
                             className="w-10 text-center font-black text-xs text-slate-900 bg-transparent focus:outline-hidden"
-                            aria-label={`Crates of ${item.productName}`}
+                            aria-label={`Boxes of ${item.productName}`}
                           />
                           <button
                             type="button"
@@ -414,7 +414,7 @@ export function BranchOrderCorrectionModal({
                       ) : (
                         <div className="text-right">
                           <span className="text-xs font-black text-slate-800">
-                            {crateCount} Crates
+                            {crateCount} Boxes
                           </span>
                           <span className="text-[10px] text-slate-400 block font-medium">
                             {crateCount * 10} sticks
