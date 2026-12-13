@@ -1399,7 +1399,7 @@ export async function confirmOrderReceiptAction(data: {
  * Enforces role-based visibility: Super Admin and Delivery Staff see network orders;
  * Branch Admins are isolated to their authorized branch only.
  */
-export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]>> {
+export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]> & { canSchedule?: boolean }> {
   try {
     const auth = await validateAuthenticatedAction();
     if (!auth.isAuthorized || !auth.profile) {
@@ -1411,6 +1411,7 @@ export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]>> {
     }
 
     const normalizedRole = auth.profile.role.toLowerCase().replace(/-/g, "_");
+    const canSchedule = normalizedRole === "super_admin" || normalizedRole === "delivery_staff";
     const supabase = await createServerSupabaseClient();
 
     let dbOrders: any[] | null = null;
@@ -1486,7 +1487,7 @@ export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]>> {
     }
 
     if (!dbOrders || dbOrders.length === 0) {
-      return { success: true, message: "No orders found.", data: [] };
+      return { success: true, message: "No orders found.", data: [], canSchedule };
     }
 
     // Batch query receipts and invoices for all fetched orders
@@ -1630,6 +1631,7 @@ export async function getOrdersAction(): Promise<ActionResult<AdminOrder[]>> {
       success: true,
       message: "Orders retrieved successfully.",
       data: mappedOrders,
+      canSchedule,
     };
   } catch (err: any) {
     return {

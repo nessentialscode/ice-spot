@@ -97,7 +97,8 @@ interface AdminContextType {
     serverOrderNumber?: string | number;
     skipServerSync?: boolean;
   }) => string;
-  syncOrdersFromServer: () => Promise<void>;
+  syncOrdersFromServer: (afterCurrent?: boolean) => Promise<void>;
+  ordersSyncStatus: "loading" | "ready" | "error";
   saveOrderDraft: (data: {
     branchId: string;
     items: OrderItem[];
@@ -168,7 +169,7 @@ interface AdminContextType {
     deliveredItems?: DeliveredItemInput[]
   ) => Promise<{ success: boolean; message: string }>;
   receiveShipment: (
-    orderId: string,
+    order: AdminOrder,
     receivedUnitsMap: Record<string, number>,
     missingMap: Record<string, number>,
     damagedMap: Record<string, number>,
@@ -216,7 +217,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastNotification | null>(null);
   const [inFlightReceipts, setInFlightReceipts] = useState<Record<string, boolean>>({});
   const [isHydrated, setIsHydrated] = useState(false);
-  const isSyncingOrdersRef = useRef(false);
+  const ordersReadRef = useRef<Promise<void> | null>(null);
+  const [ordersSyncStatus, setOrdersSyncStatus] = useState<"loading" | "ready" | "error">("loading");
   const isSyncingDispatchesRef = useRef(false);
 
   // Load from localStorage once on mount
@@ -292,7 +294,9 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   };
 
   const resetDemoData = () => {
+    ordersReadRef.current = null;
     setOrders([]);
+    setOrdersSyncStatus("ready");
     setProducts([]);
     setDispatches([]);
     setUsers(INITIAL_ADMIN_USERS);
@@ -310,74 +314,93 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     showToast("Demonstration data reset to initial seed values.", "info");
   };
 
-  const syncOrdersFromServer = useCallback(async () => {
-    if (isSyncingOrdersRef.current) return;
-    isSyncingOrdersRef.current = true;
-    try {
-      const res = await getOrdersAction();
-      if (res.success) {
-        const serverOrders = res.data || [];
-        let eligibleOrders: AdminOrder[] = [];
+  const syncOrdersFromServer = useCallback(async (afterCurrent = false) => {
+    if (ordersReadRef.current) {
+      if (!afterCurrent) return ordersReadRef.current;
+      await ordersReadRef.current;
+      if (ordersReadRef.current) return ordersReadRef.current;
+    }
 
-        // Also sync eligible dispatch orders for delivery staff trip scheduling
-        try {
-          const eligRes = await getEligibleOrdersForDispatchAction();
-          if (eligRes.success && eligRes.data) {
-            eligibleOrders = eligRes.data.map((eo) => ({
-              id: eo.id,
-              orderNumber: eo.orderNumber,
-              branchId: eo.branchId,
-              branchName: eo.branchName,
-              branchCode: eo.branchCode,
-              destinationFactory: "Varavoor Factory",
-              district: "Thrissur",
-              submittedAt: "Recent",
-              requestedDeliveryDate: eo.requestedDeliveryDate || "Next Scheduled Run",
-              status: eo.status,
-              totalUnitsRequested: eo.totalApprovedUnits,
-              totalUnitsApproved: eo.totalApprovedUnits,
-              branchNotes: "",
-              timeline: [],
-              items: eo.items,
-            }));
+    const fetchOrders = async () => {
+      try {
+        const res = await getOrdersAction();
+        if (ordersReadRef.current !== request) return;
+        if (res.success) {
+          const serverOrders = res.data || [];
+          let eligibleOrders: AdminOrder[] = [];
+
+          // The scheduling queue is only needed for factory and delivery staff.
+          if (res.canSchedule) {
+            try {
+              const eligRes = await getEligibleOrdersForDispatchAction();
+              if (eligRes.success && eligRes.data) {
+                eligibleOrders = eligRes.data.map((eo) => ({
+                  id: eo.id,
+                  orderNumber: eo.orderNumber,
+                  branchId: eo.branchId,
+                  branchName: eo.branchName,
+                  branchCode: eo.branchCode,
+                  destinationFactory: "Varavoor Factory",
+                  district: "Thrissur",
+                  submittedAt: "Recent",
+                  requestedDeliveryDate: eo.requestedDeliveryDate || "Next Scheduled Run",
+                  status: eo.status,
+                  totalUnitsRequested: eo.totalApprovedUnits,
+                  totalUnitsApproved: eo.totalApprovedUnits,
+                  branchNotes: "",
+                  timeline: [],
+                  items: eo.items,
+                }));
+              }
+            } catch {
+              // Order history is still available if the scheduling queue fails.
+            }
           }
-        } catch {
-          // gracefully continue
+
+          const map = new Map<string, AdminOrder>();
+          // Key strictly by order.id to prevent duplicate entries
+          serverOrders.forEach((so) => {
+            if (so.id) {
+              map.set(so.id, so);
+            }
+          });
+
+          eligibleOrders.forEach((eo) => {
+            if (!eo.id) return;
+            const existing = map.get(eo.id);
+
+            if (!existing) {
+              map.set(eo.id, eo);
+            } else {
+              const targetKey = existing.id;
+              map.set(targetKey, {
+                ...existing,
+                status: eo.status || existing.status,
+                items: eo.items && eo.items.length > 0 ? eo.items : existing.items,
+                totalUnitsApproved: eo.totalUnitsApproved ?? existing.totalUnitsApproved,
+              });
+            }
+          });
+
+          const authoritativeOrders = Array.from(map.values());
+          if (ordersReadRef.current !== request) return;
+          setOrders(authoritativeOrders);
+          setOrdersSyncStatus("ready");
+          persistState({ orders: authoritativeOrders });
+        } else {
+          setOrdersSyncStatus("error");
         }
-
-        const map = new Map<string, AdminOrder>();
-        // Key strictly by order.id to prevent duplicate entries
-        serverOrders.forEach((so) => {
-          if (so.id) {
-            map.set(so.id, so);
-          }
-        });
-
-        eligibleOrders.forEach((eo) => {
-          if (!eo.id) return;
-          const existing = map.get(eo.id);
-
-          if (!existing) {
-            map.set(eo.id, eo);
-          } else {
-            const targetKey = existing.id;
-            map.set(targetKey, {
-              ...existing,
-              status: eo.status || existing.status,
-              items: eo.items && eo.items.length > 0 ? eo.items : existing.items,
-              totalUnitsApproved: eo.totalUnitsApproved ?? existing.totalUnitsApproved,
-            });
-          }
-        });
-
-        const authoritativeOrders = Array.from(map.values());
-        setOrders(authoritativeOrders);
-        persistState({ orders: authoritativeOrders });
+      } catch (err) {
+        if (ordersReadRef.current === request) setOrdersSyncStatus("error");
+        console.warn("[AdminContext] Error fetching orders from server:", err);
       }
-    } catch (err) {
-      console.warn("[AdminContext] Error fetching orders from server:", err);
+    };
+    const request = Promise.resolve().then(fetchOrders);
+    ordersReadRef.current = request;
+    try {
+      await request;
     } finally {
-      isSyncingOrdersRef.current = false;
+      if (ordersReadRef.current === request) ordersReadRef.current = null;
     }
   }, []);
 
@@ -459,6 +482,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         syncBranchesFromServer();
         syncFleetVehiclesFromServer();
       } else if (event === "SIGNED_OUT") {
+        ordersReadRef.current = null;
+        setOrdersSyncStatus("loading");
         setOrders([]);
         setDispatches([]);
         setProducts([]);
@@ -1605,19 +1630,15 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
   // 12. Receive Shipment & Discrepancy Reporting (Branch Admin)
   const receiveShipment = async (
-    orderId: string,
+    order: AdminOrder,
     receivedUnitsMap: Record<string, number>,
     missingMap: Record<string, number>,
     damagedMap: Record<string, number>,
     discrepancyNotes?: string,
     dispatchId?: string
   ): Promise<{ success: boolean; message: string }> => {
-    const targetOrder = orders.find((o) => o.id === orderId);
-    if (!targetOrder) {
-      const notFoundMsg = `Order ${orderId} not found.`;
-      showToast(notFoundMsg, "error");
-      return { success: false, message: notFoundMsg };
-    }
+    const orderId = order.id;
+    const targetOrder = orders.find((candidate) => candidate.id === orderId) ?? order;
 
     if (inFlightReceipts[orderId]) {
       const waitMsg = "Receipt confirmation already in progress. Please wait.";
@@ -1728,37 +1749,36 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      const updatedOrders = orders.map((ord) => {
-        if (ord.id !== orderId) return ord;
-        return {
-          ...ord,
-          status: "delivered" as OrderStatus,
-          items: updatedItems,
-          timeline: [
-            ...ord.timeline,
-            {
-              id: `tl-${orderId}-${Date.now()}`,
-              timestamp,
-              status: "delivered" as OrderStatus,
-              actorName: "Branch Admin",
-              actorRole: "branch-admin",
-              note: hasDiscrepancy
-                ? `Shipment verified & received with Discrepancy logged (${totalMissing} missing, ${totalDamaged} damaged). Notes: ${
-                    discrepancyNotes || "N/A"
-                  }`
-                : `Shipment physically verified & received 100% intact. Database confirmed.`,
-            },
-          ],
-        };
+      const applyReceipt = (ord: AdminOrder): AdminOrder => ({
+        ...ord,
+        status: "delivered",
+        items: updatedItems,
+        timeline: [
+          ...ord.timeline,
+          {
+            id: `tl-${orderId}-${Date.now()}`,
+            timestamp,
+            status: "delivered" as OrderStatus,
+            actorName: "Branch Admin",
+            actorRole: "branch-admin",
+            note: hasDiscrepancy
+              ? `Shipment verified & received with Discrepancy logged (${totalMissing} missing, ${totalDamaged} damaged). Notes: ${
+                  discrepancyNotes || "N/A"
+                }`
+              : `Shipment physically verified & received 100% intact. Database confirmed.`,
+          },
+        ],
       });
 
       const updatedDiscrepancies = newDiscrepancy
         ? [newDiscrepancy, ...discrepancies]
         : discrepancies;
 
-      setOrders(updatedOrders);
+      setOrders((current) => current.some((entry) => entry.id === orderId)
+        ? current.map((entry) => entry.id === orderId ? applyReceipt(entry) : entry)
+        : [applyReceipt(targetOrder), ...current]);
       setDiscrepancies(updatedDiscrepancies);
-      persistState({ orders: updatedOrders, discrepancies: updatedDiscrepancies });
+      persistState({ discrepancies: updatedDiscrepancies });
 
       const successMsg =
         serverResult.message ||
@@ -1766,7 +1786,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           ? "Shipment confirmed with discrepancy flagged. Super Admin notified."
           : "Shipment confirmed 100% received in good order!");
 
-      void Promise.all([syncOrdersFromServer(), syncDispatchesFromServer()]);
+      void Promise.all([syncOrdersFromServer(true), syncDispatchesFromServer()]);
       showToast(successMsg, hasDiscrepancy ? "info" : "success");
       setInFlightReceipts((prev) => ({ ...prev, [orderId]: false }));
       return { success: true, message: successMsg };
@@ -2184,6 +2204,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         resetDemoData,
         isHydrated,
         syncOrdersFromServer,
+        ordersSyncStatus,
         syncDispatchesFromServer,
         fleetVehicles,
         addFleetVehicle,

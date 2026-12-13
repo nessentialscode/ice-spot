@@ -82,7 +82,7 @@ export function ReceiveShipmentModal({
     setReceiptError(null);
     try {
       const result = await receiveShipment(
-        order.id,
+        order,
         receivedMap,
         missingMap,
         damagedMap,

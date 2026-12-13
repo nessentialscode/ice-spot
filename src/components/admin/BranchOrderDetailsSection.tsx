@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import { AdminOrder, AdminProduct } from "@/types/admin";
-import { getOrdersAction } from "@/lib/actions/orders";
 import { useAdmin } from "@/context/AdminContext";
 import { BranchOrderCorrectionModal } from "./BranchOrderCorrectionModal";
 import {
@@ -29,49 +28,18 @@ export function BranchOrderDetailsSection({
   branchId,
   availableProducts = [],
 }: BranchOrderDetailsSectionProps) {
-  const { syncOrdersFromServer } = useAdmin();
-  const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const { orders: sharedOrders, ordersSyncStatus, syncOrdersFromServer } = useAdmin();
+  const normalizedBranch = branchId?.toLowerCase();
+  const orders = normalizedBranch ? sharedOrders.filter((order) =>
+    order.branchId?.toLowerCase() === normalizedBranch || order.branchCode?.toLowerCase() === normalizedBranch,
+  ) : sharedOrders;
+  const isLoading = ordersSyncStatus === "loading";
+  const fetchError = ordersSyncStatus === "error" ? "Could not refresh orders." : null;
+  const loadOrders = () => syncOrdersFromServer();
   const [activeTab, setActiveTab] = useState<BranchOrderTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedOrder, setSelectedOrder] = useState<AdminOrder | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-
-  // Authoritative server fetch for branch orders
-  const loadOrders = useCallback(async () => {
-    setIsLoading(true);
-    setFetchError(null);
-    try {
-      const res = await getOrdersAction();
-      if (!res.success) {
-        setFetchError(res.message || "Failed to retrieve orders from database.");
-        setOrders([]);
-      } else {
-        const allFetched = res.data || [];
-        // Filter by branchId if specified for strict client isolation
-        const branchOrders = branchId
-          ? allFetched.filter(
-              (o) =>
-                o.branchId?.toLowerCase() === branchId.toLowerCase() ||
-                o.branchCode?.toLowerCase() === branchId.toLowerCase()
-            )
-          : allFetched;
-        setOrders(branchOrders);
-      }
-    } catch (err: any) {
-      setFetchError(
-        err?.message || "An unexpected error occurred while contacting the server."
-      );
-      setOrders([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [branchId]);
-
-  useEffect(() => {
-    loadOrders();
-  }, [loadOrders]);
 
   // Tab filtering
   const filteredOrders = orders.filter((order) => {
@@ -468,14 +436,7 @@ export function BranchOrderDetailsSection({
         isOpen={isModalOpen}
         onClose={handleModalClose}
         availableProducts={availableProducts}
-        onSuccess={async () => {
-          await loadOrders();
-          try {
-            await syncOrdersFromServer();
-          } catch {
-            // continue
-          }
-        }}
+        onSuccess={() => syncOrdersFromServer(true)}
       />
     </div>
   );

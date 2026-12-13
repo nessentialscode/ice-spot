@@ -1577,3 +1577,20 @@ test("32. Static Audit: Migration 16 SQL implements row locking, sequential JSON
 
 
 
+
+test("Branch Delivered Orders renders from the shared order and receipt data", () => {
+  const view = fs.readFileSync("src/app/admin/branch/BranchAdminView.tsx", "utf8");
+  const delivered = fs.readFileSync("src/components/admin/DeliveredOrdersSection.tsx", "utf8");
+  const details = fs.readFileSync("src/components/admin/BranchOrderDetailsSection.tsx", "utf8");
+  const context = fs.readFileSync("src/context/AdminContext.tsx", "utf8");
+  const modal = fs.readFileSync("src/components/admin/ReceiveShipmentModal.tsx", "utf8");
+
+  assert.match(view, /activeSection === "DELIVERED ORDERS"[\s\S]*?<DeliveredOrdersSection branchId=\{isBranchAuthorized \? effectiveBranchId/);
+  assert.match(delivered, /order\.status !== "delivered"/);
+  assert.match(delivered, /ordersSyncStatus === "loading"/);
+  assert.match(details, /orders: sharedOrders, ordersSyncStatus, syncOrdersFromServer/);
+  assert.doesNotMatch(details, /getOrdersAction\(/);
+  assert.match(context, /if \(res\.canSchedule\)\s*\{\s*try\s*\{\s*const eligRes = await getEligibleOrdersForDispatchAction/);
+  assert.match(modal, /await receiveShipment\(\s*order,/);
+  assert.match(context, /orders\.find\(\(candidate\) => candidate\.id === orderId\) \?\? order/);
+});

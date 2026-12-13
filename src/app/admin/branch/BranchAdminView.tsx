@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { DeliveredOrdersSection } from "@/components/admin/DeliveredOrdersSection";
 import { BranchOrderDetailsSection } from "@/components/admin/BranchOrderDetailsSection";
 import { ReceiveShipmentModal } from "@/components/admin/ReceiveShipmentModal";
 import { InvoiceModal } from "@/components/admin/InvoiceModal";
@@ -72,26 +73,10 @@ export function BranchAdminView({
     submitOrder,
     receiveShipment,
     showToast,
-    syncOrdersFromServer,
   } = useAdmin();
 
   // Branch Admin Default Section is "DASHBOARD"
   const [activeSection, setActiveSection] = useState<string>("DASHBOARD");
-
-  // Synchronize branch order status from authoritative server on mount
-  useEffect(() => {
-    let mounted = true;
-    if (typeof syncOrdersFromServer === "function") {
-      syncOrdersFromServer().catch((err) => {
-        if (mounted) {
-          console.warn("[BranchAdminView] Failed to synchronize orders on mount:", err);
-        }
-      });
-    }
-    return () => {
-      mounted = false;
-    };
-  }, [syncOrdersFromServer]);
 
   // Super Admin can switch between active branches across the franchise network
   const [selectedBranch, setSelectedBranch] = useState<VerifiedBranchInfo | null>(() => {
@@ -691,7 +676,7 @@ export function BranchAdminView({
               linkedOrder?.status === "delivered";
 
             // Stage Two: Destination branch confirmed physical receipt
-            const isPhysicallyConfirmed = Boolean(stop?.receipt || linkedOrder?.receipt);
+            const isPhysicallyConfirmed = Boolean(stop?.receipt || linkedOrder?.receipt || linkedOrder?.status === "delivered");
 
             const stopCrates =
               stop?.items.reduce((acc, it) => acc + (it.approvedPacks || it.requestedPacks), 0) || 140;
@@ -1051,6 +1036,10 @@ export function BranchAdminView({
             availableProducts={products}
           />
         </div>
+      )}
+
+      {activeSection === "DELIVERED ORDERS" && (
+        <DeliveredOrdersSection branchId={isBranchAuthorized ? effectiveBranchId : undefined} />
       )}
 
       {/* 4. INCOMING FACTORY DELIVERY SECTION */}

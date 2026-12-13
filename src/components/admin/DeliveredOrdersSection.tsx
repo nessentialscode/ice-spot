@@ -11,7 +11,7 @@ type DeliveredOrdersSectionProps =
   | { branchId?: string; groupByBranch?: false };
 
 export function DeliveredOrdersSection({ branchId, groupByBranch }: DeliveredOrdersSectionProps) {
-  const { orders, dispatches, syncDispatchesFromServer } = useAdmin();
+  const { orders, dispatches, ordersSyncStatus, syncOrdersFromServer, syncDispatchesFromServer } = useAdmin();
   const [branches, setBranches] = useState<AuthoritativeBranchRecord[]>([]);
   const [branchError, setBranchError] = useState(false);
   const [isLoadingBranches, setIsLoadingBranches] = useState(Boolean(groupByBranch));
@@ -76,6 +76,13 @@ export function DeliveredOrdersSection({ branchId, groupByBranch }: DeliveredOrd
         <h2 className="text-sm font-black uppercase tracking-wider text-slate-900">Delivered Orders</h2>
       </header>
 
+      {ordersSyncStatus === "error" && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-rose-700">
+          <span>Could not refresh delivered orders.</span>
+          <button type="button" className="font-semibold underline" onClick={() => void syncOrdersFromServer()}>Retry</button>
+        </div>
+      )}
+
       {showBranchCards ? (
         isLoadingBranches ? (
           <p role="status" className="text-sm text-slate-500">Loading branches…</p>
@@ -138,9 +145,11 @@ export function DeliveredOrdersSection({ branchId, groupByBranch }: DeliveredOrd
               </ul>
             </div>
           )}
-          {deliveredOrders.length === 0 ? (
+          {ordersSyncStatus === "loading" && deliveredOrders.length === 0 ? (
+            <p role="status" className="text-sm text-slate-500">Loading delivered orders…</p>
+          ) : deliveredOrders.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-200 p-6 text-sm text-slate-600">
-              No delivered orders for this branch yet.
+              {ordersSyncStatus === "error" ? "Delivered orders are temporarily unavailable." : "No delivered orders for this branch yet."}
             </p>
           ) : (
             <ul className="grid gap-3 lg:grid-cols-2">

@@ -54,7 +54,7 @@ export function AdminShell({
 }: AdminShellProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const { resetDemoData, showToast, syncOrdersFromServer } = useAdmin();
+  const { resetDemoData, showToast, syncOrdersFromServer, syncDispatchesFromServer } = useAdmin();
   const [isExiting, setIsExiting] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
@@ -106,6 +106,7 @@ export function AdminShell({
   const handleRefresh = () => {
     if (userEmail) {
       void syncOrdersFromServer();
+      if (pathname?.startsWith("/admin/branch")) void syncDispatchesFromServer();
       router.refresh();
       showToast("Operational portal view refreshed", "info");
       return;
