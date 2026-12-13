@@ -121,21 +121,14 @@ test("5. Commercial invoice viewer workflow restored in OrderReviewModal", () =>
   );
 });
 
-test("6. BranchAdminView synchronizes branch order status from server on mount", () => {
-  const file = fs.readFileSync(path.join(ROOT, "src/app/admin/branch/BranchAdminView.tsx"), "utf-8");
+test("6. Branch Admin order status is loaded on mount through the shared provider", () => {
+  const layout = fs.readFileSync(path.join(ROOT, "src/app/admin/layout.tsx"), "utf-8");
+  const context = fs.readFileSync(path.join(ROOT, "src/context/AdminContext.tsx"), "utf-8");
+  const view = fs.readFileSync(path.join(ROOT, "src/app/admin/branch/BranchAdminView.tsx"), "utf-8");
 
-  assert.ok(
-    file.includes("syncOrdersFromServer"),
-    "BranchAdminView must destructure syncOrdersFromServer from useAdmin"
-  );
-  assert.ok(
-    file.includes("useEffect"),
-    "BranchAdminView must use useEffect to synchronize on mount"
-  );
-  assert.ok(
-    /syncOrdersFromServer\(\)\.catch/.test(file),
-    "BranchAdminView must invoke syncOrdersFromServer with error handling on mount"
-  );
+  assert.ok(layout.includes("<AdminProvider>{children}</AdminProvider>"));
+  assert.match(context, /setIsHydrated\(true\);\s*syncOrdersFromServer\(\);/);
+  assert.ok(!view.includes("syncOrdersFromServer()"));
 });
 
 test("7. supabase/verification_script.sql verifies all 16 tables including invoices and inventory movements", () => {
