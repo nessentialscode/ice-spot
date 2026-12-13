@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect, useOptimistic, useTransition } fro
 import { useRouter } from "next/navigation";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { useAdmin } from "@/context/AdminContext";
+import { getAvailableFleetVehicles } from "@/lib/fleet";
 import {
   Truck,
   MapPin,
@@ -13,15 +14,12 @@ import {
   Clock,
   Boxes,
   Plus,
-  Minus,
   Check,
   Package,
   ShieldCheck,
   Sparkles,
   Lock,
   X,
-  Edit2,
-  Trash2,
   ArrowRight,
   AlertTriangle,
   RefreshCw
@@ -45,9 +43,10 @@ interface DeliveryStaffViewProps {
   driverId?: string;
   userRole?: string;
   dispatchQueue: EligibleDispatchOrder[] | null;
+  fleetVehicles: FleetVehicle[] | null;
 }
 
-export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue: serverDispatchQueue }: DeliveryStaffViewProps) {
+export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue: serverDispatchQueue, fleetVehicles }: DeliveryStaffViewProps) {
   const router = useRouter();
   const [isRefreshingQueue, startQueueRefresh] = useTransition();
   const [dispatchQueue, removeScheduledOrders] = useOptimistic(
@@ -65,10 +64,6 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
     demoRole,
     showToast,
     isHydrated,
-    fleetVehicles,
-    addFleetVehicle,
-    updateFleetVehicle,
-    deleteFleetVehicle,
     syncOrdersFromServer,
   } = useAdmin();
 
@@ -223,21 +218,11 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
 
   // VEHICLE & SET DELIVERY MODAL STATE
   const [isVehicleModalOpen, setIsVehicleModalOpen] = useState(false);
-  const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
-  const [vehRegInput, setVehRegInput] = useState("");
-  const [vehTypeInput, setVehTypeInput] = useState("");
-  const [vehCapacityInput, setVehCapacityInput] = useState(55);
   const [vehFormError, setVehFormError] = useState<string | null>(null);
-
-  // Set Delivery Trip fields inside modal
-  const [newDeliveryVehicle, setNewDeliveryVehicle] = useState("");
-  const [newDeliveryModel, setNewDeliveryModel] = useState("Insulated Reefer Van");
+  const [selectedVehicleId, setSelectedVehicleId] = useState("");
   const [newDeliveryTime, setNewDeliveryTime] = useState("12:45 PM");
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [newDeliveryAllocations, setNewDeliveryAllocations] = useState<Record<string, number>>({});
-  const [newDeliveryCrates, setNewDeliveryCrates] = useState(55);
-  const [newDeliveryNotes, setNewDeliveryNotes] = useState("");
-  const [deliveryTab, setDeliveryTab] = useState<"set-delivery" | "fleet-registry">("set-delivery");
 
   const modalEligibleOrders = useMemo(() => {
     const byId = new Map(dispatchQueue?.map((order) => [order.id, order]));
@@ -262,51 +247,26 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
     };
   }, [router]);
 
-  useEffect(() => {
-    setNewDeliveryAllocations((prev) => {
-      const next = { ...prev };
-      modalEligibleOrders.forEach((ord) => {
-        ord.items?.forEach((it) => {
-          if (it.productId && getItemCrates(it) > 0) {
-            const key = `${ord.id}-${it.productId}`;
-            if (next[key] === undefined) {
-              next[key] = getItemCrates(it);
-            }
-          }
-        });
-      });
-      return next;
-    });
-  }, [modalEligibleOrders]);
+  const availableVehicles = getAvailableFleetVehicles(fleetVehicles ?? [], dispatches);
+  const selectedVehicle = availableVehicles.find((vehicle) => vehicle.id === selectedVehicleId);
+  const orderAllocations = modalEligibleOrders.flatMap((order) =>
+    order.items.filter((item) => item.productId && getItemCrates(item) > 0).map((item) => ({
+      orderId: order.id,
+      productId: item.productId,
+      quantityLoaded: newDeliveryAllocations[`${order.id}-${item.productId}`] ?? getItemCrates(item),
+    })),
+  );
+  const requiredBoxes = orderAllocations.reduce((total, item) => total + item.quantityLoaded, 0);
+  const capacityShortfall = selectedVehicle ? Math.max(0, requiredBoxes - selectedVehicle.capacityCrates) : 0;
 
   const handleOpenVehicleModal = (preselectedOrderId?: string) => {
     startQueueRefresh(() => router.refresh());
     setVehFormError(null);
-    setEditingVehicleId(null);
-    const defaultReg = fleetVehicles[0]?.registrationNumber || "";
-    const defaultModel = fleetVehicles[0]?.modelOrType || "Insulated Reefer Van";
-    const defaultCrates = fleetVehicles[0]?.capacityCrates || 55;
-    setVehRegInput(defaultReg);
-    setVehTypeInput(defaultModel);
-    setVehCapacityInput(defaultCrates);
-    setNewDeliveryVehicle(defaultReg);
-    setNewDeliveryModel(defaultModel);
+    setSelectedVehicleId("");
     setNewDeliveryTime("12:45 PM");
     setSelectedOrderIds(preselectedOrderId ? [preselectedOrderId] : []);
     setNewDeliveryAllocations({});
-    setNewDeliveryCrates(defaultCrates);
-    setNewDeliveryNotes("");
     setIsVehicleModalOpen(true);
-  };
-
-  const handleSelectEarlierVehicle = (veh: FleetVehicle) => {
-    setNewDeliveryVehicle(veh.registrationNumber);
-    setNewDeliveryModel(veh.modelOrType);
-    setNewDeliveryCrates(veh.capacityCrates);
-    setVehRegInput(veh.registrationNumber);
-    setVehTypeInput(veh.modelOrType);
-    setVehCapacityInput(veh.capacityCrates);
-    showToast(`Loaded ${veh.registrationNumber} details`, "info");
   };
 
   // Helper: check if branch identifier (slug or UUID or name) matches order/branch
@@ -477,31 +437,12 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
       );
       return;
     }
-    const reg = (newDeliveryVehicle || vehRegInput).trim().toUpperCase();
-    if (!reg) {
-      setVehFormError("Vehicle registration number is required.");
+    if (!selectedVehicle) {
+      setVehFormError("Select a fleet vehicle that is not currently deployed and is available.");
       return;
     }
-
-    // Vehicle Availability Check: Verify vehicle is not actively deployed on another trip
-    const isVehicleDeployed = dispatches.some((d) => {
-      if (!["scheduled", "loading", "in-transit", "return-pending"].includes(d.status)) {
-        return false;
-      }
-      const activeVeh = (d.vehicleNumber || "").trim().toUpperCase();
-      const activeReg = activeVeh.split(/[\s(]/)[0].trim();
-      const inputReg = reg.split(/[\s(]/)[0].trim();
-      return (
-        activeVeh === reg ||
-        activeVeh.includes(reg) ||
-        (inputReg && activeReg === inputReg)
-      );
-    });
-
-    if (isVehicleDeployed) {
-      setVehFormError(
-        `Vehicle ${reg} is currently deployed on an active delivery trip. Please select an available vehicle.`
-      );
+    if (requiredBoxes <= 0 || capacityShortfall > 0) {
+      setVehFormError("The loaded boxes must fit within the selected vehicle’s registered capacity.");
       return;
     }
     if (selectedOrderIds.length === 0) {
@@ -519,77 +460,13 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
     setIsSubmittingDispatchModal(true);
 
     try {
-      const fullVehicleStr = `${reg} (${(newDeliveryModel || vehTypeInput).trim() || "Insulated Reefer Van"})`;
-      const depTimeStr = newDeliveryTime.trim() || "12:45 PM";
-
-      let orderAllocations: { orderId: string; productId: string; quantityLoaded: number }[] | undefined;
-      let cargoItems: { productId: string; quantityLoaded: number }[] | undefined;
-
-      if (eligibleOrders.length > 1) {
-        orderAllocations = [];
-        const cargoMap = new Map<string, number>();
-
-        for (const ord of eligibleOrders) {
-          for (const it of ord.items) {
-            if (it.productId && getItemCrates(it) > 0) {
-              const key = `${ord.id}-${it.productId}`;
-              const qty = newDeliveryAllocations[key] !== undefined ? newDeliveryAllocations[key] : getItemCrates(it);
-              if (typeof qty !== "number" || isNaN(qty) || qty < 0) {
-                setVehFormError(`Invalid allocation quantity for ${it.productName} on order #${ord.orderNumber}.`);
-                setIsSubmittingDispatchModal(false);
-                return;
-              }
-              const maxApproved = getItemCrates(it);
-              if (qty > maxApproved) {
-                setVehFormError(
-                  `Loaded quantity (${qty}) cannot exceed approved quantity (${maxApproved}) for ${it.productName} on order #${ord.orderNumber}.`
-                );
-                setIsSubmittingDispatchModal(false);
-                return;
-              }
-              orderAllocations.push({
-                orderId: ord.id,
-                productId: it.productId,
-                quantityLoaded: qty,
-              });
-              cargoMap.set(it.productId, (cargoMap.get(it.productId) || 0) + qty);
-            }
-          }
-        }
-
-        cargoItems = Array.from(cargoMap.entries())
-          .filter(([_, q]) => q > 0)
-          .map(([productId, quantityLoaded]) => ({
-            productId,
-            quantityLoaded,
-          }));
-      } else if (eligibleOrders.length === 1) {
-        const singleOrd = eligibleOrders[0];
-        orderAllocations = singleOrd.items
-          .filter((it) => it.productId && getItemCrates(it) > 0)
-          .map((it) => {
-            const key = `${singleOrd.id}-${it.productId}`;
-            const qty = newDeliveryAllocations[key] !== undefined ? newDeliveryAllocations[key] : getItemCrates(it);
-            return {
-              orderId: singleOrd.id,
-              productId: it.productId,
-              quantityLoaded: qty,
-            };
-          });
-        cargoItems = orderAllocations.map((a) => ({
-          productId: a.productId,
-          quantityLoaded: a.quantityLoaded,
-        }));
-      }
-
       const res = await createDispatchBatch({
-        vehicleNumber: fullVehicleStr,
+        vehicleNumber: `${selectedVehicle.registrationNumber} (${selectedVehicle.modelOrType})`,
+        fleetVehicleId: selectedVehicle.id,
         driverId: driverId || "",
         driverName: userEmail || "Delivery Staff",
         orderIds: eligibleOrders.map((o) => o.id),
-        notes: newDeliveryNotes.trim() || undefined,
-        departureTime: depTimeStr,
-        items: cargoItems,
+        departureTime: newDeliveryTime.trim() || "12:45 PM",
         orderAllocations,
       });
 
@@ -602,15 +479,6 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
       const createdDispatchId = typeof res === "object" ? res.dispatchId : res;
       const manifestNumber = typeof res === "object" ? res.manifestNumber : undefined;
 
-      // Ensure vehicle is in fleet registry
-      if (!fleetVehicles.some((v) => v.registrationNumber.toUpperCase() === reg)) {
-        await addFleetVehicle({
-          registrationNumber: reg,
-          modelOrType: (newDeliveryModel || vehTypeInput).trim() || "Insulated Reefer Van",
-          capacityCrates: newDeliveryCrates > 0 ? newDeliveryCrates : 24,
-        });
-      }
-
       if (createdDispatchId) {
         handleSelectDispatch(createdDispatchId);
       }
@@ -621,7 +489,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
         router.refresh();
       });
       showToast(
-        `Delivery trip ${manifestNumber || ""} scheduled for ${reg}!`.trim(),
+        `Delivery trip ${manifestNumber || ""} scheduled for ${selectedVehicle.registrationNumber}!`.trim(),
         "success"
       );
     } catch (err: any) {
@@ -629,78 +497,6 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
     } finally {
       setIsSubmittingDispatchModal(false);
     }
-  };
-
-  const handleStartEditVehicle = (veh: FleetVehicle) => {
-    setEditingVehicleId(veh.id);
-    setVehRegInput(veh.registrationNumber);
-    setVehTypeInput(veh.modelOrType);
-    setVehCapacityInput(veh.capacityCrates);
-    setVehFormError(null);
-  };
-
-  const handleCancelEditVehicle = () => {
-    setEditingVehicleId(null);
-    setVehRegInput("");
-    setVehTypeInput("");
-    setVehCapacityInput(24);
-    setVehFormError(null);
-  };
-
-  const handleSaveVehicleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const reg = vehRegInput.trim().toUpperCase();
-    if (!reg) {
-      setVehFormError("Registration number cannot be blank.");
-      return;
-    }
-    if (
-      fleetVehicles.some(
-        (v) => v.id !== editingVehicleId && v.registrationNumber.trim().toUpperCase() === reg
-      )
-    ) {
-      setVehFormError(`Registration number ${reg} already exists.`);
-      return;
-    }
-
-    if (editingVehicleId) {
-      const res = await updateFleetVehicle(editingVehicleId, {
-        registrationNumber: reg,
-        modelOrType: vehTypeInput.trim() || "Reefer Van",
-        capacityCrates: vehCapacityInput > 0 ? vehCapacityInput : 24,
-      });
-      if (!res.success) {
-        setVehFormError(res.message);
-        return;
-      }
-    } else {
-      const res = await addFleetVehicle({
-        registrationNumber: reg,
-        modelOrType: vehTypeInput.trim() || "Reefer Van",
-        capacityCrates: vehCapacityInput > 0 ? vehCapacityInput : 24,
-      });
-      if (!res.success) {
-        setVehFormError(res.message);
-        return;
-      }
-    }
-
-    setEditingVehicleId(null);
-    setVehRegInput("");
-    setVehTypeInput("");
-    setVehCapacityInput(24);
-    setVehFormError(null);
-  };
-
-  const handleSelectVehicleForTrip = (veh: FleetVehicle) => {
-    if (isTripLocked) {
-      showToast("Cannot change vehicle on a completed dispatch.", "error");
-      return;
-    }
-    const formatted = `${veh.registrationNumber} (${veh.modelOrType})`;
-    setVehicleNumber(formatted);
-    showToast(`Selected vehicle ${veh.registrationNumber} for trip`, "success");
-    setIsVehicleModalOpen(false);
   };
 
   // Selected Branches: initialize with stops from active dispatch
@@ -1326,8 +1122,8 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
                   data-testid="btn-manage-vehicles"
                   onClick={() => handleOpenVehicleModal()}
                   className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 flex items-center justify-center transition-all cursor-pointer shadow-2xs active:scale-95 flex-shrink-0"
-                  title="Manage Fleet Vehicles"
-                  aria-label="Manage Fleet Vehicles"
+                  title="Set Up Delivery Trip"
+                  aria-label="Set Up Delivery Trip"
                 >
                   <Plus className="w-4 h-4 stroke-[2.5]" />
                 </button>
@@ -2450,11 +2246,11 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
                       Set Up Delivery Trip
                     </h3>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800 border border-sky-200">
-                      {fleetVehicles.length} Vehicles
+                      {availableVehicles.length} available
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Configure vehicle number, time, delivering branches, and box capacity
+                    Select a fleet vehicle, departure time, and orders.
                   </p>
                 </div>
               </div>
@@ -2462,10 +2258,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
               <button
                 type="button"
                 id="btn-close-vehicle-modal"
-                onClick={() => {
-                  handleCancelEditVehicle();
-                  setIsVehicleModalOpen(false);
-                }}
+                onClick={() => setIsVehicleModalOpen(false)}
                 className="w-8 h-8 rounded-xl bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 border border-slate-200 flex items-center justify-center transition-all cursor-pointer shadow-2xs"
                 aria-label="Close delivery modal"
               >
@@ -2475,18 +2268,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
 
             {/* Modal Body */}
             <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
-              {/* Top Form: Fill out vehicle number, time, delivering to branches, and crates capacity */}
               <form onSubmit={handleSetDelivery} className="bg-sky-50/60 border border-sky-100 rounded-2xl p-4 sm:p-5 space-y-4">
-                <div className="flex items-center justify-between border-b border-sky-100/90 pb-2.5">
-                  <span className="text-xs font-black uppercase tracking-wider text-sky-900 flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 text-sky-600" />
-                    <span>Set Delivery Trip Form</span>
-                  </span>
-                  <span className="text-[10px] font-semibold text-slate-400">
-                    Step 1: Fill details &bull; Click &quot;Set Delivery&quot;
-                  </span>
-                </div>
-
                 {/* Validation Feedback Alert */}
                 {vehFormError && (
                   <div id="veh-form-error" className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
@@ -2495,95 +2277,54 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
                   </div>
                 )}
 
-                {/* 1. Vehicle Number & Model */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-600 mb-1">
-                      Vehicle Registration Number *
-                    </label>
-                    <input
-                      type="text"
-                      id="input-new-delivery-vehicle"
-                      value={newDeliveryVehicle}
-                      onChange={(e) => {
-                        setNewDeliveryVehicle(e.target.value);
-                        setVehRegInput(e.target.value);
-                        if (vehFormError) setVehFormError(null);
-                      }}
-                      placeholder="e.g. KL-08-AX-4412"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 uppercase placeholder:normal-case shadow-2xs"
-                    />
+                    <label htmlFor="input-new-delivery-vehicle" className="block text-xs font-bold text-slate-700 mb-1">Fleet vehicle</label>
+                    <select id="input-new-delivery-vehicle" required value={selectedVehicle?.id ?? ""}
+                      onChange={(event) => { setSelectedVehicleId(event.target.value); setVehFormError(null); }}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                    >
+                      <option value="">Select a vehicle</option>
+                      {availableVehicles.map((vehicle) => (
+                        <option key={vehicle.id} value={vehicle.id}>
+                          {vehicle.registrationNumber} · {vehicle.modelOrType} · {vehicle.capacityCrates} boxes
+                        </option>
+                      ))}
+                    </select>
+                    {availableVehicles.length === 0 && (
+                      <p className="mt-1 text-xs text-slate-600">
+                        {fleetVehicles ? "No vehicles are available. Super Admin can manage the fleet under Vehicle Status." : "The fleet could not be loaded. Refresh the page to retry."}
+                      </p>
+                    )}
                   </div>
-
                   <div>
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-600 mb-1">
-                      Vehicle Model / Type
-                    </label>
-                    <input
-                      type="text"
-                      id="input-new-delivery-model"
-                      value={newDeliveryModel}
-                      onChange={(e) => {
-                        setNewDeliveryModel(e.target.value);
-                        setVehTypeInput(e.target.value);
-                      }}
-                      placeholder="e.g. Insulated Reefer Van"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs"
+                    <label htmlFor="input-new-delivery-time" className="block text-xs font-bold text-slate-700 mb-1">Scheduled departure time</label>
+                    <input id="input-new-delivery-time" required value={newDeliveryTime}
+                      onChange={(event) => setNewDeliveryTime(event.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
                     />
                   </div>
                 </div>
 
-                {/* 2. Departure Time & Crates Capacity */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <dl className="grid grid-cols-2 gap-3 rounded-xl border border-sky-100 bg-white p-3" aria-live="polite">
                   <div>
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-600 mb-1">
-                      Scheduled Departure Time *
-                    </label>
-                    <input
-                      type="text"
-                      id="input-new-delivery-time"
-                      value={newDeliveryTime}
-                      onChange={(e) => setNewDeliveryTime(e.target.value)}
-                      placeholder="e.g. 12:45 PM"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs"
-                    />
+                    <dt className="text-xs font-semibold text-slate-600">Required carrying capacity</dt>
+                    <dd data-testid="required-capacity" className="text-lg font-bold text-slate-900">{requiredBoxes} boxes</dd>
+                    <dd className="text-xs text-slate-500">{requiredBoxes * STICKS_PER_CRATE} sticks</dd>
                   </div>
-
                   <div>
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-600 mb-1">
-                      Vehicle Carrying Capacity
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setNewDeliveryCrates((c) => Math.max(1, c - 1))}
-                        className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center font-bold shadow-2xs hover:bg-slate-50 cursor-pointer"
-                        title="Deduct 1 box"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <input
-                        type="number"
-                        min="1"
-                        id="input-new-delivery-boxes"
-                        value={newDeliveryCrates}
-                        onChange={(e) => setNewDeliveryCrates(parseInt(e.target.value) || 24)}
-                        className="flex-1 min-w-0 px-2 py-2 bg-white border border-slate-200 rounded-xl text-center text-xs sm:text-sm font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setNewDeliveryCrates((c) => c + 1)}
-                        className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center font-bold shadow-2xs hover:bg-slate-50 cursor-pointer"
-                        title="Add 1 box"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="text-[11px] text-slate-500 font-bold ml-1 whitespace-nowrap">
-                        = {newDeliveryCrates * 10} Sticks
-                      </span>
-                    </div>
+                    <dt className="text-xs font-semibold text-slate-600">Registered vehicle capacity</dt>
+                    <dd className="text-lg font-bold text-slate-900">
+                      {selectedVehicle ? `${selectedVehicle.capacityCrates} boxes` : "—"}
+                    </dd>
                   </div>
-                </div>
+                </dl>
+                {capacityShortfall > 0 && (
+                  <p role="status" className="text-xs font-semibold text-rose-700">
+                    The load exceeds this vehicle’s capacity by {capacityShortfall} boxes.
+                    Select a larger vehicle or reduce the load.
+                  </p>
+                )}
 
                 {/* 3. Delivering To Branches Multi-Select */}
                 <div>
@@ -2602,7 +2343,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
                       <span className="text-slate-300">&bull;</span>
                       <button
                         type="button"
-                        onClick={() => setSelectedOrderIds([])}
+                        onClick={() => { setSelectedOrderIds([]); setNewDeliveryAllocations({}); }}
                         className="text-[10px] font-bold text-slate-500 hover:underline cursor-pointer"
                       >
                         Reset
@@ -2666,15 +2407,15 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
                   )}
                 </div>
 
-                {/* 4. Per-Order Allocations Editor (Visible for Multi-Stop Trips) */}
-                {modalEligibleOrders.length > 1 && (
+                {/* Loaded quantities */}
+                {modalEligibleOrders.length > 0 && (
                   <div className="space-y-3 p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
                     <div className="flex items-center justify-between">
                       <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
-                        Per-Order Loaded Cargo (Multi-Stop Trip)
+                        Loaded boxes by order
                       </label>
                       <span className="text-[10px] text-slate-500 font-semibold">
-                        Explicit loaded quantities required per branch
+                        Adjust the boxes loaded for each order
                       </span>
                     </div>
                     <div className="space-y-3 max-h-52 overflow-y-auto pr-1">
@@ -2696,7 +2437,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
                                 return (
                                   <div key={it.productId} className="flex items-center justify-between text-xs">
                                     <span className="text-slate-700 font-medium truncate mr-2">
-                                      {it.productName} (Approved: {maxQty} cr)
+                                      {it.productName} (Approved: {maxQty} boxes)
                                     </span>
                                     <div className="flex items-center gap-1.5 flex-shrink-0">
                                       <input
@@ -2733,7 +2474,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
                     type="submit"
                     id="btn-set-delivery"
                     data-testid="set-delivery"
-                    disabled={isSubmittingDispatchModal || !dispatchQueue?.length || selectedOrderIds.length === 0}
+                    disabled={isSubmittingDispatchModal || !selectedVehicle || requiredBoxes <= 0 || capacityShortfall > 0}
                     className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-sky-600 to-sky-700 hover:from-sky-700 hover:to-sky-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold uppercase tracking-wider rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
                   >
                     <CheckCircle2 className="w-4 h-4" />
@@ -2742,171 +2483,13 @@ export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue
                 </div>
               </form>
 
-              {/* Below this selecting option: Earlier typed vehicle number and model details */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Truck className="w-4 h-4 text-slate-500" />
-                    <span className="text-xs font-black uppercase tracking-wider text-slate-700">
-                      Earlier Typed Vehicles &amp; Fleet Registry ({fleetVehicles.length})
-                    </span>
-                  </div>
-                  <span className="text-[10px] text-slate-400">
-                    Click &quot;Use Vehicle&quot; to pre-fill form
-                  </span>
-                </div>
-
-                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                  {fleetVehicles.map((veh) => {
-                    const isFormActive =
-                      newDeliveryVehicle.trim().toUpperCase() === veh.registrationNumber.trim().toUpperCase();
-
-                    const isVehDeployed = dispatches.some((d) => {
-                      if (d.status !== "loading" && d.status !== "in-transit") return false;
-                      const dVeh = (d.vehicleNumber || "").trim().toUpperCase();
-                      const dReg = dVeh.split(/[\s(]/)[0].trim();
-                      const vReg = veh.registrationNumber.trim().toUpperCase();
-                      return dVeh === vReg || dVeh.includes(vReg) || (dReg && dReg === vReg);
-                    });
-
-                    return (
-                      <div
-                        key={veh.id}
-                        className={`p-3 rounded-xl border transition-all flex flex-col xs:flex-row xs:items-center justify-between gap-2.5 ${isFormActive
-                          ? "bg-sky-50/80 border-sky-300 shadow-2xs"
-                          : isVehDeployed
-                          ? "bg-amber-50/40 border-amber-200"
-                          : "bg-white border-slate-200 hover:border-slate-300"
-                          }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-black text-slate-900 tracking-wide font-mono">
-                              {veh.registrationNumber}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 truncate">
-                              {veh.modelOrType}
-                            </span>
-                            {isVehDeployed && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-amber-100 text-amber-900 border border-amber-300">
-                                In Transit / Deployed
-                              </span>
-                            )}
-                            {isFormActive && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-sky-200 text-sky-900 border border-sky-300">
-                                Populated in Form
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            Capacity: <strong>{veh.capacityCrates} boxes</strong> ({veh.capacityCrates * 10} sticks)
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 self-end xs:self-auto flex-shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleSelectEarlierVehicle(veh)}
-                            disabled={isVehDeployed}
-                            className={`px-3 py-1 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${isFormActive
-                              ? "bg-sky-700 text-white"
-                              : isVehDeployed
-                              ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
-                              : "bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300"
-                              }`}
-                            title={isVehDeployed ? "Vehicle is actively deployed on another delivery trip" : "Auto-fill form above with this vehicle"}
-                          >
-                            {isFormActive ? "Loaded" : isVehDeployed ? "Deployed" : "Use Vehicle"}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleStartEditVehicle(veh)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 transition-all cursor-pointer shadow-2xs"
-                            title="Edit vehicle details"
-                            aria-label={`Edit vehicle ${veh.registrationNumber}`}
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => void deleteFleetVehicle(veh.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 transition-all cursor-pointer shadow-2xs"
-                            title="Delete vehicle from registry"
-                            aria-label={`Delete vehicle ${veh.registrationNumber}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Inline Fleet Registry Add / Edit Form for test compatibility */}
-                <form onSubmit={handleSaveVehicleSubmit} className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
-                  <span className="text-[10px] font-bold uppercase text-slate-400 w-full sm:w-auto">
-                    {editingVehicleId ? "Edit Registry Vehicle:" : "Add New to Fleet:"}
-                  </span>
-                  <input
-                    type="text"
-                    id="input-veh-reg"
-                    value={vehRegInput}
-                    onChange={(e) => {
-                      setVehRegInput(e.target.value);
-                      if (vehFormError) setVehFormError(null);
-                    }}
-                    placeholder="Reg No. (e.g. KL-08-AX-9999)"
-                    className="px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg uppercase placeholder:normal-case font-bold"
-                  />
-                  <input
-                    type="text"
-                    id="input-veh-type"
-                    value={vehTypeInput}
-                    onChange={(e) => setVehTypeInput(e.target.value)}
-                    placeholder="Model (e.g. Reefer Van)"
-                    className="px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg font-medium"
-                  />
-                  <input
-                    type="number"
-                    min="1"
-                    id="input-veh-capacity"
-                    value={vehCapacityInput}
-                    onChange={(e) => setVehCapacityInput(parseInt(e.target.value) || 24)}
-                    className="w-16 px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg text-center font-bold"
-                  />
-                  {editingVehicleId && (
-                    <button
-                      type="button"
-                      onClick={handleCancelEditVehicle}
-                      className="px-2.5 py-1 text-xs font-semibold text-slate-500 hover:text-slate-700"
-                    >
-                      Cancel
-                    </button>
-                  )}
-                  <button
-                    type="submit"
-                    id="btn-submit-vehicle"
-                    className="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg shadow-2xs"
-                  >
-                    {editingVehicleId ? "Update Registry" : "+ Save to Registry"}
-                  </button>
-                </form>
-              </div>
             </div>
 
             {/* Modal Footer */}
-            <div className="p-3 sm:p-4 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between">
-              <span className="text-[11px] text-slate-500">
-                Delivery trips and fleet records persist in your local admin state.
-              </span>
+            <div className="p-3 sm:p-4 border-t border-slate-100 bg-slate-50/70 flex justify-end">
               <button
                 type="button"
-                onClick={() => {
-                  handleCancelEditVehicle();
-                  setIsVehicleModalOpen(false);
-                }}
+                onClick={() => setIsVehicleModalOpen(false)}
                 className="px-4 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl transition-all cursor-pointer shadow-2xs"
               >
                 Close

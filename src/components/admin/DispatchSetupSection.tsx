@@ -17,8 +17,9 @@ import {
   Info,
   Check,
 } from "lucide-react";
+import { getAvailableFleetVehicles } from "@/lib/fleet";
 import { useAdmin } from "@/context/AdminContext";
-import { AdminOrder, FleetVehicle, OrderItem } from "@/types/admin";
+import { AdminOrder, OrderItem } from "@/types/admin";
 import { getItemCrates, getItemSticks, STICKS_PER_CRATE } from "@/lib/actions/dispatch-helpers";
 
 interface DispatchSetupSectionProps {
@@ -54,31 +55,18 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Active Dispatches (for vehicle availability check)
-  const activeDispatchVehicleNumbers = useMemo(() => {
-    return new Set(
-      dispatches
-        .filter((d) => d.status === "in-transit" || d.status === "loading" || d.status === "scheduled")
-        .map((d) => d.vehicleNumber.trim().toUpperCase())
-    );
-  }, [dispatches]);
-
-  // Available Fleet Vehicles (vehicles returned to factory / not in active transit)
-  const availableVehicles = useMemo(() => {
-    return fleetVehicles.filter(
-      (v) => !activeDispatchVehicleNumbers.has(v.registrationNumber.trim().toUpperCase())
-    );
-  }, [fleetVehicles, activeDispatchVehicleNumbers]);
+  const availableVehicles = useMemo(() => getAvailableFleetVehicles(fleetVehicles, dispatches), [fleetVehicles, dispatches]);
+  const selectedVehicle = availableVehicles.find((vehicle) => vehicle.registrationNumber === selectedVehicleNumber);
 
   // Set default vehicle when available
   React.useEffect(() => {
-    if (!selectedVehicleNumber && availableVehicles.length > 0) {
+    if (!selectedVehicle && availableVehicles.length > 0) {
       setSelectedVehicleNumber(availableVehicles[0].registrationNumber);
     }
     if (!selectedDriverName) {
       setSelectedDriverName("Shafeeq Varavoor");
     }
-  }, [availableVehicles, selectedVehicleNumber, selectedDriverName]);
+  }, [availableVehicles, selectedVehicle, selectedDriverName]);
 
   // 1. FILTER & SORT ELIGIBLE APPROVED ORDERS IN STRICT PRIORITY ORDER
   // Priority rule: Earliest requested delivery date first, earliest submission timestamp as tie-breaker
@@ -297,8 +285,12 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
       setErrorMessage("Please select at least one approved order to dispatch.");
       return;
     }
-    if (!selectedVehicleNumber.trim()) {
+    if (!selectedVehicle) {
       setErrorMessage("Please select or assign a delivery vehicle.");
+      return;
+    }
+    if (totalSelectedCrates > selectedVehicle.capacityCrates) {
+      setErrorMessage(`This vehicle can carry ${selectedVehicle.capacityCrates} boxes. The selected orders require ${totalSelectedCrates} boxes.`);
       return;
     }
     if (!selectedDriverName.trim()) {
@@ -325,6 +317,10 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
 
   // Final Dispatch Creation Execution (Super Admin only)
   const handleConfirmAndAuthorizeDispatch = async () => {
+    if (!selectedVehicle) {
+      setErrorMessage("Please select an available fleet vehicle.");
+      return;
+    }
     setIsSubmitting(true);
     setErrorMessage(null);
 
@@ -350,7 +346,8 @@ export function DispatchSetupSection({ onDispatchCreated }: DispatchSetupSection
       }));
 
       const res = await createDispatchBatch({
-        vehicleNumber: selectedVehicleNumber.trim().toUpperCase(),
+        vehicleNumber: selectedVehicle.registrationNumber,
+        fleetVehicleId: selectedVehicle.id,
         driverId: "drv-01",
         driverName: selectedDriverName.trim(),
         orderIds: selectedOrderIds,

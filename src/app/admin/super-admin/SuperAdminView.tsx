@@ -15,6 +15,7 @@ import { downloadInvoiceDocument } from "@/lib/utils/invoiceDownload";
 import { getInvoiceForOrderAction } from "@/lib/actions/invoices";
 import { useAdmin } from "@/context/AdminContext";
 import { AdminOrder, DispatchBatch, Invoice } from "@/types/admin";
+import { FleetRegistry } from "@/components/admin/FleetRegistry";
 import { LiveGpsFleetMap } from "@/components/admin/LiveGpsFleetMap";
 import { DispatchSetupSection } from "@/components/admin/DispatchSetupSection";
 import { ReceiveShipmentModal } from "@/components/admin/ReceiveShipmentModal";
@@ -485,6 +486,8 @@ export function SuperAdminView({ userEmail }: SuperAdminViewProps) {
       {/* 5. VEHICLE STATUS SECTION */}
       {activeSection === "VEHICLE STATUS" && (
         <div className="space-y-6 animate-in fade-in duration-200">
+          <FleetRegistry />
+
           {/* Live Fleet GPS Map */}
           <LiveGpsFleetMap />
 

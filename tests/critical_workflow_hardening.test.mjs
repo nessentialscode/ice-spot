@@ -374,11 +374,11 @@ test("Critical Workflow Hardening Test Suite", async (t) => {
 
   await t.test("27. DeliveryStaffView enforces vehicle availability check against active dispatches", () => {
     assert.ok(
-      deliveryStaffViewSource.includes("isVehicleDeployed"),
+      deliveryStaffViewSource.includes("getAvailableFleetVehicles(fleetVehicles ?? [], dispatches)"),
       "DeliveryStaffView must check if vehicle is currently deployed"
     );
     assert.ok(
-      deliveryStaffViewSource.includes("is currently deployed on an active delivery trip"),
+      deliveryStaffViewSource.includes("not currently deployed"),
       "DeliveryStaffView must display vehicle deployment error"
     );
   });
@@ -407,7 +407,7 @@ test("Critical Workflow Hardening Test Suite", async (t) => {
 
   await t.test("30. createDispatchAction verifies vehicle availability against active trips in loading or in_transit", () => {
     assert.ok(
-      dispatchesActionSource.includes('.in("status", ["loading", "in_transit"])'),
+      dispatchesActionSource.includes('.in("status", ["scheduled", "loading", "in_transit", "return_pending"])'),
       "createDispatchAction must query active dispatches in loading or in_transit"
     );
     assert.ok(

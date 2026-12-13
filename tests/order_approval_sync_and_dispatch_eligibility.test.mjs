@@ -276,7 +276,7 @@ test("6. Static SQL Audit: Forward migration grants Delivery Staff SELECT on ord
 test("Delivery Staff loads branch orders from the server dispatch queue before the picker opens", () => {
   const page = fs.readFileSync("src/app/admin/delivery/page.tsx", "utf8");
   const view = fs.readFileSync("src/app/admin/delivery/DeliveryStaffView.tsx", "utf8");
-  assert.match(page, /await getEligibleOrdersForDispatchAction\(\)/);
+  assert.match(page, /await Promise\.all\(\[getEligibleOrdersForDispatchAction\(\), getFleetVehiclesAction\(\)\]/);
   assert.match(page, /dispatchQueue=\{queue\.success/);
   assert.match(view, /"Branches ready for scheduling"[\s\S]*?value: dispatchQueue \? readyBranchCount/);
   assert.match(view, /dispatchQueue\.map\(\(order\) => \{[\s\S]*?key=\{order\.id\}[\s\S]*?\{order\.branchName\}/);

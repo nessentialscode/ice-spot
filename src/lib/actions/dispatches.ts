@@ -1,6 +1,7 @@
 "use server";
 
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { vehicleRegistrationKey } from "@/lib/fleet";
 import {
   validateAuthenticatedAction,
   validateDeliveryStaffAction,
@@ -36,6 +37,7 @@ export interface DispatchOrderAllocationInput {
 
 export interface CreateDispatchInput {
   vehicleNumber: string;
+  fleetVehicleId?: string;
   driverId?: string;
   driverName: string;
   driverPhone?: string;
@@ -148,22 +150,35 @@ export async function createDispatchAction(
 
     const supabase = await createServerSupabaseClient();
 
-    // Verify vehicle availability: Cannot select an unavailable vehicle actively deployed on another trip (status IN ('loading', 'in_transit'))
-    const cleanVehicle = input.vehicleNumber.trim().toUpperCase();
-    const regMatch = cleanVehicle.match(/^([A-Z0-9-]+)/i);
-    const regPrefix = regMatch ? regMatch[1] : cleanVehicle;
+    let cleanVehicle = input.vehicleNumber.trim().toUpperCase();
+    let registeredCapacity: number | undefined;
+    if (input.fleetVehicleId || isDeliveryStaff) {
+      if (!input.fleetVehicleId || !UUID_REGEX.test(input.fleetVehicleId)) {
+        return { success: false, message: "Select an available fleet vehicle.", error: "VALIDATION_ERROR" };
+      }
 
+      const { data: vehicle, error } = await supabase
+        .from("fleet_vehicles")
+        .select("registration_number, model_or_type, capacity_crates, status")
+        .eq("id", input.fleetVehicleId)
+        .maybeSingle();
+      if (error || !vehicle || vehicle.status !== "available") {
+        return { success: false, message: "The selected fleet vehicle is unavailable. Select another vehicle.", error: "VEHICLE_UNAVAILABLE" };
+      }
+      cleanVehicle = `${vehicle.registration_number} (${vehicle.model_or_type})`.toUpperCase();
+      registeredCapacity = Number(vehicle.capacity_crates);
+    }
+
+    const regKey = vehicleRegistrationKey(cleanVehicle);
     const { data: deployedDispatches } = await supabase
       .from("dispatches")
-      .select("id, dispatch_number, vehicle_number, status")
-      .in("status", ["loading", "in_transit"]);
+      .select("vehicle_number")
+      .in("status", ["scheduled", "loading", "in_transit", "return_pending"]);
 
     if (deployedDispatches && deployedDispatches.length > 0) {
-      const activeMatch = deployedDispatches.find((d: any) => {
-        const dVeh = (d.vehicle_number || "").trim().toUpperCase();
-        const dReg = dVeh.match(/^([A-Z0-9-]+)/i)?.[1] || dVeh;
-        return dVeh === cleanVehicle || (regPrefix && dReg === regPrefix) || dVeh.includes(regPrefix);
-      });
+      const activeMatch = deployedDispatches.find(
+        (dispatch) => vehicleRegistrationKey(dispatch.vehicle_number || "") === regKey,
+      );
 
       if (activeMatch) {
         return {
@@ -372,6 +387,18 @@ export async function createDispatchAction(
       }));
     }
 
+    if (registeredCapacity !== undefined) {
+      const allocatedCargo = payloadAllocations ?? payloadItems ?? [];
+      const loadedBoxes = allocatedCargo.reduce((total, item) => total + item.quantity_loaded, 0);
+      if (!Number.isFinite(loadedBoxes) || loadedBoxes <= 0 || loadedBoxes > registeredCapacity) {
+        return {
+          success: false,
+          message: `The trip load of ${loadedBoxes} boxes must fit within the vehicle’s ${registeredCapacity}-box capacity.`,
+          error: "VEHICLE_CAPACITY",
+        };
+      }
+    }
+
     // =========================================================================
     // SERVER-AUTHORITATIVE AVAILABLE-TO-PROMISE (ATP) & STRICT PRIORITY QUEUE
     // ATP Formula = Physical On-Hand - Active Dispatch Reservations - Pending Commitments
@@ -513,7 +540,7 @@ export async function createDispatchAction(
       p_delivery_staff_id: targetDriverId,
       p_notes: input.notes || null,
       p_items: (payloadItems as any) || null,
-      p_vehicle_number: input.vehicleNumber.trim().toUpperCase(),
+      p_vehicle_number: cleanVehicle,
       p_departure_time: input.departureTime?.trim() || null,
       p_loading_bay: input.loadingBay?.trim() || null,
       p_order_allocations: (payloadAllocations as any) || null,
@@ -535,7 +562,7 @@ export async function createDispatchAction(
             entity_id: rpcDispatchId,
             details: {
               manifestNumber: rpcManifest,
-              vehicleNumber: input.vehicleNumber,
+              vehicleNumber: cleanVehicle,
               ordersCount: uniqueOrderIds.length,
               actor: auth.profile?.full_name || auth.user.email,
               priorityOverride: input.priorityOverride || false,
@@ -565,7 +592,7 @@ export async function createDispatchAction(
 
       return {
         success: true,
-        message: `Manifest ${rpcManifest} generated successfully for vehicle ${input.vehicleNumber}.`,
+        message: `Manifest ${rpcManifest} generated successfully for vehicle ${cleanVehicle}.`,
         data: { dispatchId: rpcDispatchId, manifestNumber: rpcManifest },
       };
     }

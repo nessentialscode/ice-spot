@@ -149,3 +149,18 @@ test("Fleet migration & server-authoritative empty state verification", async (s
     assert.match(invSource, /input\.currentStock[\s\S]*rpc\("rpc_adjust_inventory"/);
   });
 });
+
+test("Fleet availability excludes maintenance and deployed vehicles across number formats", async () => {
+  const { getAvailableFleetVehicles } = await import("../src/lib/fleet.ts");
+  const vehicles = [
+    { id: "returning", registrationNumber: "KL-08 AX 8080", capacityCrates: 90, status: "available" },
+    { id: "maintenance", registrationNumber: "KL-08 AX 8081", capacityCrates: 200, status: "maintenance" },
+    { id: "spare", registrationNumber: "KL-08 AX 8082", capacityCrates: 250, status: "available" },
+  ];
+  const dispatches = [
+    { vehicleNumber: "KL08-AX-8080 (Reefer Van)", status: "return-pending" },
+    { vehicleNumber: "KL-08-AX-8082 (Reefer Van)", status: "completed" },
+  ];
+
+  assert.deepEqual(getAvailableFleetVehicles(vehicles, dispatches), [vehicles[2]]);
+});

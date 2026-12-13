@@ -162,6 +162,7 @@ export async function updateFleetVehicleAction(
     registrationNumber: string;
     modelOrType?: string;
     capacityCrates?: number;
+    status?: FleetVehicle["status"];
   }
 ): Promise<ActionResult<FleetVehicle>> {
   try {
@@ -191,6 +192,10 @@ export async function updateFleetVehicleAction(
       };
     }
 
+    if (input.status !== undefined && !["available", "in-service", "maintenance"].includes(input.status)) {
+      return { success: false, message: "Select a valid fleet status.", error: "VALIDATION_ERROR" };
+    }
+
     const modelOrType = (input.modelOrType || "").trim() || "Reefer Van";
     const capacityCrates =
       input.capacityCrates && Number.isFinite(input.capacityCrates) && input.capacityCrates > 0
@@ -204,6 +209,7 @@ export async function updateFleetVehicleAction(
         registration_number: reg,
         model_or_type: modelOrType,
         capacity_crates: capacityCrates,
+        status: input.status,
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)

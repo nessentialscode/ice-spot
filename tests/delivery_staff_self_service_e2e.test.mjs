@@ -217,13 +217,13 @@ test("IceSpot — Delivery Staff Self-Service Workflow End-to-End Suite", async 
   await t.test("8. Vehicles cannot be duplicated across active trips and become available only upon factory return", () => {
     // Frontend vehicle check
     assert.ok(
-      deliveryViewSource.includes("isVehicleDeployed"),
+      deliveryViewSource.includes("getAvailableFleetVehicles(fleetVehicles ?? [], dispatches)"),
       "DeliveryStaffView must check if vehicle is currently deployed"
     );
 
     // Server action vehicle check
     assert.ok(
-      dispatchesActionSource.includes('.in("status", ["loading", "in_transit"])'),
+      dispatchesActionSource.includes('.in("status", ["scheduled", "loading", "in_transit", "return_pending"])'),
       "createDispatchAction must query active dispatches in loading or in_transit"
     );
     assert.ok(

@@ -120,6 +120,7 @@ interface AdminContextType {
   }) => Promise<{ success: boolean; message: string }>;
   createDispatchBatch: (data: {
     vehicleNumber: string;
+    fleetVehicleId?: string;
     driverId?: string;
     driverName: string;
     orderIds: string[];
@@ -189,7 +190,7 @@ interface AdminContextType {
   resetDemoData: () => void;
   fleetVehicles: FleetVehicle[];
   addFleetVehicle: (data: { registrationNumber: string; modelOrType: string; capacityCrates?: number }) => Promise<{ success: boolean; message: string; vehicle?: FleetVehicle }>;
-  updateFleetVehicle: (id: string, data: { registrationNumber: string; modelOrType: string; capacityCrates?: number }) => Promise<{ success: boolean; message: string }>;
+  updateFleetVehicle: (id: string, data: { registrationNumber: string; modelOrType: string; capacityCrates?: number; status?: FleetVehicle["status"] }) => Promise<{ success: boolean; message: string }>;
   deleteFleetVehicle: (id: string) => Promise<{ success: boolean; message: string }>;
 }
 
@@ -1090,6 +1091,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   // 8. Create Dispatch Batch
   const createDispatchBatch = async (data: {
     vehicleNumber: string;
+    fleetVehicleId?: string;
     driverId?: string;
     driverName: string;
     orderIds: string[];
@@ -1108,6 +1110,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       try {
         const res = await createDispatchAction({
           vehicleNumber: data.vehicleNumber,
+          fleetVehicleId: data.fleetVehicleId,
           driverId: data.driverId && UUID_REGEX.test(data.driverId) ? data.driverId : undefined,
           driverName: data.driverName,
           orderIds: data.orderIds,
@@ -2083,7 +2086,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
   const updateFleetVehicle = async (
     id: string,
-    data: { registrationNumber: string; modelOrType: string; capacityCrates?: number }
+    data: { registrationNumber: string; modelOrType: string; capacityCrates?: number; status?: FleetVehicle["status"] }
   ): Promise<{ success: boolean; message: string }> => {
     const reg = data.registrationNumber.trim().toUpperCase();
     if (!reg) {
@@ -2101,6 +2104,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       registrationNumber: reg,
       modelOrType: data.modelOrType.trim() || "Reefer Van",
       capacityCrates: data.capacityCrates && data.capacityCrates > 0 ? data.capacityCrates : 24,
+      status: data.status,
     });
 
     if (!res.success || !res.data) {
