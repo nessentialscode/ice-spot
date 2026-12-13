@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useOptimistic, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { useAdmin } from "@/context/AdminContext";
 import {
@@ -26,7 +27,7 @@ import {
   RefreshCw
 } from "lucide-react";
 import { DeliveryTripStatus, DispatchStop, FleetVehicle, DispatchBatch, StopDeliveryStatus, OrderStatus, AdminOrder } from "@/types/admin";
-import { updateDispatchTripAction } from "@/lib/actions/dispatches";
+import { updateDispatchTripAction, type EligibleDispatchOrder } from "@/lib/actions/dispatches";
 import { useDeliveryGpsTracking } from "@/hooks/useDeliveryGpsTracking";
 import { DeliveryGpsStatusWidget } from "@/components/delivery/DeliveryGpsStatusWidget";
 import {
@@ -43,9 +44,16 @@ interface DeliveryStaffViewProps {
   userEmail?: string;
   driverId?: string;
   userRole?: string;
+  dispatchQueue: EligibleDispatchOrder[] | null;
 }
 
-export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliveryStaffViewProps) {
+export function DeliveryStaffView({ userEmail, driverId, userRole, dispatchQueue: serverDispatchQueue }: DeliveryStaffViewProps) {
+  const router = useRouter();
+  const [isRefreshingQueue, startQueueRefresh] = useTransition();
+  const [dispatchQueue, removeScheduledOrders] = useOptimistic(
+    serverDispatchQueue,
+    (queue, scheduledIds: string[]) => queue?.filter((order) => !scheduledIds.includes(order.id)) ?? null,
+  );
   const {
     dispatches,
     branches,
@@ -225,29 +233,34 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
   const [newDeliveryVehicle, setNewDeliveryVehicle] = useState("");
   const [newDeliveryModel, setNewDeliveryModel] = useState("Insulated Reefer Van");
   const [newDeliveryTime, setNewDeliveryTime] = useState("12:45 PM");
-  const [newDeliveryBranches, setNewDeliveryBranches] = useState<string[]>([]);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [newDeliveryAllocations, setNewDeliveryAllocations] = useState<Record<string, number>>({});
   const [newDeliveryCrates, setNewDeliveryCrates] = useState(55);
   const [newDeliveryNotes, setNewDeliveryNotes] = useState("");
   const [deliveryTab, setDeliveryTab] = useState<"set-delivery" | "fleet-registry">("set-delivery");
 
   const modalEligibleOrders = useMemo(() => {
-    const list: AdminOrder[] = [];
-    for (const bId of newDeliveryBranches) {
-      const { eligibleOrder } = getBranchAndEligibleOrder(bId);
-      if (
-        eligibleOrder &&
-        (eligibleOrder.status === "approved" ||
-          eligibleOrder.status === "preparation" ||
-          eligibleOrder.status === "ready-for-dispatch")
-      ) {
-        if (!list.some((o) => o.id === eligibleOrder.id)) {
-          list.push(eligibleOrder);
-        }
+    const byId = new Map(dispatchQueue?.map((order) => [order.id, order]));
+    return selectedOrderIds.flatMap((id) => {
+      const order = byId.get(id);
+      return order ? [order] : [];
+    });
+  }, [dispatchQueue, selectedOrderIds]);
+
+  // Refresh approvals made in another portal while staff have this view open.
+  useEffect(() => {
+    const refreshVisibleQueue = () => {
+      if (document.visibilityState === "visible") {
+        startQueueRefresh(() => router.refresh());
       }
-    }
-    return list;
-  }, [newDeliveryBranches, orders]);
+    };
+    const timer = window.setInterval(refreshVisibleQueue, 15_000);
+    document.addEventListener("visibilitychange", refreshVisibleQueue);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVisibleQueue);
+    };
+  }, [router]);
 
   useEffect(() => {
     setNewDeliveryAllocations((prev) => {
@@ -266,8 +279,8 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
     });
   }, [modalEligibleOrders]);
 
-  const handleOpenVehicleModal = (preselectedBranchId?: string) => {
-    syncOrdersFromServer().catch(() => { });
+  const handleOpenVehicleModal = (preselectedOrderId?: string) => {
+    startQueueRefresh(() => router.refresh());
     setVehFormError(null);
     setEditingVehicleId(null);
     const defaultReg = fleetVehicles[0]?.registrationNumber || "";
@@ -279,12 +292,8 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
     setNewDeliveryVehicle(defaultReg);
     setNewDeliveryModel(defaultModel);
     setNewDeliveryTime("12:45 PM");
-    const preselected = preselectedBranchId
-      ? [preselectedBranchId]
-      : eligibleBranches.length > 0
-        ? [eligibleBranches[0].branch.id]
-        : [];
-    setNewDeliveryBranches(preselected);
+    setSelectedOrderIds(preselectedOrderId ? [preselectedOrderId] : []);
+    setNewDeliveryAllocations({});
     setNewDeliveryCrates(defaultCrates);
     setNewDeliveryNotes("");
     setIsVehicleModalOpen(true);
@@ -443,39 +452,11 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
     };
   };
 
-  // Computed eligible branches backed by genuine approved, unassigned orders
-  const eligibleBranches = useMemo(() => {
-    const list: Array<{
-      branch: ReturnType<typeof getBranchDetails>;
-      order: AdminOrder;
-      totalCrates: number;
-      totalSticks: number;
-    }> = [];
-
-    branches.forEach((br) => {
-      const { branch, eligibleOrder } = getBranchAndEligibleOrder(br.id);
-      if (
-        eligibleOrder &&
-        (eligibleOrder.status === "approved" ||
-          eligibleOrder.status === "preparation" ||
-          eligibleOrder.status === "ready-for-dispatch") &&
-        !eligibleOrder.assignedDispatchId
-      ) {
-        const crates = eligibleOrder.items.reduce(
-          (sum, it) => sum + getItemCrates(it),
-          0
-        );
-        list.push({
-          branch,
-          order: eligibleOrder,
-          totalCrates: crates,
-          totalSticks: crates * 10,
-        });
-      }
-    });
-
-    return list;
-  }, [branches, orders]);
+  const firstOrderByBranch = new Map<string, string>();
+  for (const order of dispatchQueue ?? []) {
+    if (!firstOrderByBranch.has(order.branchId)) firstOrderByBranch.set(order.branchId, order.id);
+  }
+  const readyBranchCount = firstOrderByBranch.size;
 
   const [isSubmittingDispatchModal, setIsSubmittingDispatchModal] = useState(false);
 
@@ -504,7 +485,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
 
     // Vehicle Availability Check: Verify vehicle is not actively deployed on another trip
     const isVehicleDeployed = dispatches.some((d) => {
-      if (d.status !== "loading" && d.status !== "in-transit") {
+      if (!["scheduled", "loading", "in-transit", "return-pending"].includes(d.status)) {
         return false;
       }
       const activeVeh = (d.vehicleNumber || "").trim().toUpperCase();
@@ -523,35 +504,17 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
       );
       return;
     }
-    if (newDeliveryBranches.length === 0) {
+    if (selectedOrderIds.length === 0) {
       setVehFormError("Please select at least 1 destination branch.");
       return;
     }
 
-    // Resolve eligible orders for selected destination branches
-    const eligibleOrders: AdminOrder[] = [];
-    const missingReasons: string[] = [];
-
-    for (const bId of newDeliveryBranches) {
-      const { branch, eligibleOrder, ineligibleReason } = getBranchAndEligibleOrder(bId);
-      if (
-        eligibleOrder &&
-        (eligibleOrder.status === "approved" ||
-          eligibleOrder.status === "preparation" ||
-          eligibleOrder.status === "ready-for-dispatch")
-      ) {
-        if (!eligibleOrders.some((o) => o.id === eligibleOrder.id)) {
-          eligibleOrders.push(eligibleOrder);
-        }
-      } else {
-        missingReasons.push(ineligibleReason || `${branch.name}: No approved order`);
-      }
-    }
-
-    if (eligibleOrders.length === 0) {
-      setVehFormError(missingReasons.join(" "));
+    if (modalEligibleOrders.length !== selectedOrderIds.length) {
+      setVehFormError("An order is no longer available for scheduling. Review the current orders and update your selection.");
+      setSelectedOrderIds(modalEligibleOrders.map((order) => order.id));
       return;
     }
+    const eligibleOrders = modalEligibleOrders;
 
     setIsSubmittingDispatchModal(true);
 
@@ -653,6 +616,10 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
       }
 
       setIsVehicleModalOpen(false);
+      startQueueRefresh(() => {
+        removeScheduledOrders(eligibleOrders.map((order) => order.id));
+        router.refresh();
+      });
       showToast(
         `Delivery trip ${manifestNumber || ""} scheduled for ${reg}!`.trim(),
         "success"
@@ -1288,8 +1255,12 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
         destination: activeDispatch ? "BRANCHES & ROUTE STOP" : "INCOMING BRANCH ORDERS",
         metric: {
           label: "Branches ready for scheduling",
-          value: eligibleBranches.length,
-          detail: activeDispatch?.manifestNumber ? `Selected trip: ${activeDispatch.manifestNumber}` : "Based on approved orders awaiting dispatch",
+          value: dispatchQueue ? readyBranchCount : "—",
+          detail: !dispatchQueue
+            ? "Could not load the scheduling queue"
+            : isRefreshingQueue
+              ? "Refreshing approved orders…"
+              : "Based on approved orders awaiting dispatch",
         },
       } : undefined}
     >
@@ -2401,7 +2372,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                           {isApproved && (
                             <button
                               type="button"
-                              onClick={() => handleOpenVehicleModal(ord.branchId)}
+                              onClick={() => handleOpenVehicleModal(ord.id)}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-all shadow-xs cursor-pointer w-full justify-center"
                             >
                               <Truck className="w-3.5 h-3.5 text-sky-400" />
@@ -2618,20 +2589,20 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
-                      Delivering To Branches * ({newDeliveryBranches.length} Selected)
+                      Approved Branch Orders * ({modalEligibleOrders.length} Selected)
                     </label>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setNewDeliveryBranches(eligibleBranches.map((eb) => eb.branch.id))}
+                        onClick={() => setSelectedOrderIds(Array.from(firstOrderByBranch.values()))}
                         className="text-[10px] font-bold text-sky-700 hover:underline cursor-pointer"
                       >
-                        Select All
+                        {dispatchQueue && readyBranchCount < dispatchQueue.length ? "Select One per Branch" : "Select All"}
                       </button>
                       <span className="text-slate-300">&bull;</span>
                       <button
                         type="button"
-                        onClick={() => setNewDeliveryBranches([])}
+                        onClick={() => setSelectedOrderIds([])}
                         className="text-[10px] font-bold text-slate-500 hover:underline cursor-pointer"
                       >
                         Reset
@@ -2639,7 +2610,11 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                     </div>
                   </div>
 
-                  {eligibleBranches.length === 0 ? (
+                  {dispatchQueue === null || (isRefreshingQueue && dispatchQueue.length === 0) ? (
+                    <p role="status" className="p-3 text-center text-xs text-slate-600">
+                      {isRefreshingQueue ? "Refreshing approved orders…" : "Could not load approved orders. Close and reopen the setup to retry."}
+                    </p>
+                  ) : dispatchQueue.length === 0 ? (
                     <div className="p-3 text-center text-xs text-amber-900 bg-amber-50 rounded-xl border border-amber-200">
                       <p className="font-bold">No approved branch requisitions available for dispatch</p>
                       <p className="text-[10px] text-amber-800 mt-0.5">
@@ -2648,18 +2623,21 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto p-1.5 border border-slate-200/80 bg-white rounded-xl">
-                      {eligibleBranches.map((eb) => {
-                        const isChecked = newDeliveryBranches.includes(eb.branch.id);
+                      {dispatchQueue.map((order) => {
+                        const isChecked = selectedOrderIds.includes(order.id);
                         return (
                           <button
-                            key={eb.branch.id}
+                            key={order.id}
+                            aria-pressed={isChecked}
                             type="button"
                             onClick={() => {
-                              setNewDeliveryBranches((prev) =>
-                                prev.includes(eb.branch.id)
-                                  ? prev.filter((id) => id !== eb.branch.id)
-                                  : [...prev, eb.branch.id]
-                              );
+                              const sameBranchOrderIds = dispatchQueue
+                                .filter((candidate) => candidate.branchId === order.branchId)
+                                .map((candidate) => candidate.id);
+                              setSelectedOrderIds((prev) => {
+                                const remaining = prev.filter((id) => !sameBranchOrderIds.includes(id));
+                                return prev.includes(order.id) ? remaining : [...remaining, order.id];
+                              });
                               if (vehFormError) setVehFormError(null);
                             }}
                             className={`flex items-center justify-between px-3 py-2 rounded-lg text-left text-xs font-semibold transition-all cursor-pointer ${isChecked
@@ -2668,9 +2646,9 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                               }`}
                           >
                             <div className="min-w-0 mr-2">
-                              <span className="font-bold text-slate-900 truncate block">{eb.branch.name}</span>
+                              <span className="font-bold text-slate-900 truncate block">{order.branchName}</span>
                               <span className="text-[10px] text-sky-700 font-medium block">
-                                Order #{eb.order.orderNumber} &bull; {eb.totalCrates} boxes ({eb.totalSticks} sticks)
+                                Order #{order.orderNumber} &bull; {order.totalApprovedCrates} boxes ({order.totalApprovedUnits} sticks)
                               </span>
                             </div>
                             <span
@@ -2701,13 +2679,12 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                     </div>
                     <div className="space-y-3 max-h-52 overflow-y-auto pr-1">
                       {modalEligibleOrders.map((ord) => {
-                        const br = branches.find((b) => isBranchMatch(ord.branchId || ord.branchName, b.id, b.name));
                         const approvedItems = ord.items?.filter((it) => it.productId && getItemCrates(it) > 0) || [];
                         return (
                           <div key={ord.id} className="p-2.5 bg-white border border-slate-200/90 rounded-lg space-y-2">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-1">
                               <span className="text-xs font-bold text-slate-900">
-                                {br?.name || ord.branchName || "Branch"} (Order #{ord.orderNumber})
+                                {ord.branchName} (Order #{ord.orderNumber})
                               </span>
                             </div>
                             <div className="space-y-1.5">
@@ -2756,7 +2733,7 @@ export function DeliveryStaffView({ userEmail, driverId, userRole }: DeliverySta
                     type="submit"
                     id="btn-set-delivery"
                     data-testid="set-delivery"
-                    disabled={isSubmittingDispatchModal}
+                    disabled={isSubmittingDispatchModal || !dispatchQueue?.length || selectedOrderIds.length === 0}
                     className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-sky-600 to-sky-700 hover:from-sky-700 hover:to-sky-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold uppercase tracking-wider rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
                   >
                     <CheckCircle2 className="w-4 h-4" />

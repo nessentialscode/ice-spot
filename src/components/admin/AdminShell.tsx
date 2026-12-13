@@ -27,7 +27,7 @@ interface AdminShellProps {
     description: string;
     action: string;
     destination: string;
-    metric: { label: string; value: number; detail: string };
+    metric: { label: string; value: number | string; detail: string };
   };
   // Navigation / section props
   activeSection?: string;
