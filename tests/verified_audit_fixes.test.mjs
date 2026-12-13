@@ -127,7 +127,8 @@ test("6. Branch Admin order status is loaded on mount through the shared provide
   const view = fs.readFileSync(path.join(ROOT, "src/app/admin/branch/BranchAdminView.tsx"), "utf-8");
 
   assert.ok(layout.includes("<AdminProvider>{children}</AdminProvider>"));
-  assert.match(context, /setIsHydrated\(true\);\s*syncOrdersFromServer\(\);/);
+  assert.match(context, /useEffect\(\(\) => \{\s*syncPortalFromServer\(\);/);
+  assert.match(context, /void syncOrdersFromServer\(\);\s*void syncDispatchesFromServer\(\);\s*if \(pathname !== "\/admin\/branch"\)/);
   assert.ok(!view.includes("syncOrdersFromServer()"));
 });
 

@@ -61,7 +61,8 @@ test("The branch order page loads active products without a branch assignment lo
   const page = fs.readFileSync(new URL("../src/app/admin/branch/page.tsx", import.meta.url), "utf8");
   const view = fs.readFileSync(new URL("../src/app/admin/branch/BranchAdminView.tsx", import.meta.url), "utf8");
 
-  assert.match(page, /if \(resolution\.status === "authorized"\)/);
+  assert.match(page, /if \(resolution\.status === "authorized" && resolution\.branch\)/);
+  assert.match(page, /Promise\.allSettled\(\[[\s\S]*?\.from\("products"\)[\s\S]*?\.from\("orders"\)/);
   assert.match(page, /\.from\("products"\)[\s\S]*?\.eq\("is_active", true\)/);
   assert.doesNotMatch(page, /branch_products/);
   assert.match(view, /No Active Flavours in Catalog/);

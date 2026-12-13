@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import {
   AdminRole,
   AdminOrder,
@@ -200,6 +201,7 @@ const AdminContext = createContext<AdminContextType | undefined>(undefined);
 const STORAGE_KEY = "icespot_admin_demo_state_v2";
 
 export function AdminProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [demoRole, setDemoRole] = useState<AdminRole>("super-admin");
   const [demoBranchId, setDemoBranchId] = useState<string>("ollur-branch");
   const [demoDriverId, setDemoDriverId] = useState<string>("usr-del-1");
@@ -243,11 +245,6 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       console.warn("Failed to read localStorage demo state", e);
     } finally {
       setIsHydrated(true);
-      syncOrdersFromServer();
-      syncDispatchesFromServer();
-      syncProductsFromServer();
-      syncBranchesFromServer();
-      syncFleetVehiclesFromServer();
     }
   }, []);
 
@@ -468,7 +465,24 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Re-sync authoritative server state whenever auth session changes (e.g. sign-in on /admin)
+  const syncPortalFromServer = useCallback(() => {
+    if (pathname !== "/admin/branch" && pathname !== "/admin/delivery" && pathname !== "/admin/super-admin") return;
+
+    void syncOrdersFromServer();
+    void syncDispatchesFromServer();
+
+    if (pathname !== "/admin/branch") {
+      void syncProductsFromServer();
+      void syncBranchesFromServer();
+      void syncFleetVehiclesFromServer();
+    }
+  }, [pathname, syncOrdersFromServer, syncDispatchesFromServer, syncProductsFromServer, syncBranchesFromServer, syncFleetVehiclesFromServer]);
+
+  useEffect(() => {
+    syncPortalFromServer();
+  }, [syncPortalFromServer]);
+
+  // Re-sync operational data when authentication changes.
   useEffect(() => {
     if (typeof window === "undefined" || !isSupabaseConfigured()) return;
     const supabase = createBrowserSupabaseClient();
@@ -476,11 +490,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
-        syncOrdersFromServer();
-        syncDispatchesFromServer();
-        syncProductsFromServer();
-        syncBranchesFromServer();
-        syncFleetVehiclesFromServer();
+        syncPortalFromServer();
       } else if (event === "SIGNED_OUT") {
         ordersReadRef.current = null;
         setOrdersSyncStatus("loading");
@@ -496,7 +506,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       }
     });
     return () => subscription.unsubscribe();
-  }, [syncOrdersFromServer, syncDispatchesFromServer, syncProductsFromServer, syncBranchesFromServer, syncFleetVehiclesFromServer]);
+  }, [syncPortalFromServer]);
 
   const submitOrder = (data: {
     branchId: string;
