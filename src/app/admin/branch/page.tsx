@@ -18,51 +18,31 @@ export default async function BranchAdminPage({ searchParams }: BranchAdminPageP
   const resolvedParams = searchParams ? await searchParams : undefined;
   const resolution = await resolveBranchIdentityForProfile(profile, resolvedParams?.branchId);
 
-  // Load products from public.products with verified database UUIDs
+  // All active branches order from the shared factory catalogue.
   let products: AdminProduct[] = [];
   let catalogStatus: BranchCatalogStatus = "load_error";
-  try {
-    const supabase = await createServerSupabaseClient();
-    const { data: dbProducts, error: dbProductsErr } = await supabase
-      .from("products")
-      .select("id, sku, name, description, unit, selling_price, is_active")
-      .eq("is_active", true)
-      .order("display_order", { ascending: true });
+  if (resolution.status === "authorized") {
+    try {
+      const supabase = await createServerSupabaseClient();
+      const { data: dbProducts, error: productsError } = await supabase
+        .from("products")
+        .select("id, sku, name, description, unit, selling_price, is_active")
+        .eq("is_active", true)
+        .order("display_order", { ascending: true });
 
-    if (dbProductsErr) {
-      console.warn("[BranchAdminPage] Error fetching database products:", dbProductsErr.message);
-    }
-
-    let assignedProductIds: string[] | null = null;
-    let assignErr: { code?: string; message: string } | null = null;
-    if (!dbProductsErr && resolution.branch?.id) {
-      const assignRes = await supabase
-        .from("branch_products")
-        .select("product_id")
-        .eq("branch_id", resolution.branch.id)
-        .eq("is_assigned", true);
-
-      assignErr = assignRes.error;
-      assignedProductIds = assignRes.error
-        ? null
-        : (assignRes.data || []).map((r: any) => r.product_id);
-      if (assignErr) {
-        console.warn("[BranchAdminPage] Error fetching branch_products:", assignErr.message);
+      if (productsError) {
+        console.warn("[BranchAdminPage] Error fetching factory products:", productsError.message);
       }
-    }
 
-    const catalogResolution = resolveBranchCatalogState({
-      dbProducts: dbProducts || null,
-      productsError: dbProductsErr,
-      branchId: resolution.branch?.id,
-      assignedProductIds,
-      assignmentsError: assignErr,
-    });
-    products = catalogResolution.products;
-    catalogStatus = catalogResolution.status;
-  } catch (err: any) {
-    console.warn("[BranchAdminPage] Failed to load branch catalog:", err?.message || err);
-    catalogStatus = "load_error";
+      const catalogue = resolveBranchCatalogState({
+        dbProducts,
+        productsError,
+      });
+      products = catalogue.products;
+      catalogStatus = catalogue.status;
+    } catch (error) {
+      console.warn("[BranchAdminPage] Failed to load factory catalogue:", error);
+    }
   }
 
   // Check if target branch has an active order pending review

@@ -53,7 +53,7 @@ test("4. BranchAdminView disables submission and renders appropriate error state
   const file = fs.readFileSync(path.join(ROOT, "src/app/admin/branch/BranchAdminView.tsx"), "utf-8");
 
   assert.ok(
-    file.includes("products.length === 0") && file.includes("No Authoritative Database Products Available"),
+    file.includes("products.length === 0") && file.includes("Factory Catalogue Unavailable"),
     "BranchAdminView must render an empty/error state when products.length === 0"
   );
   assert.ok(

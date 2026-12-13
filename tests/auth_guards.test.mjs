@@ -324,41 +324,14 @@ test("8. Login page does not redirect before identity verification and has no sh
     "utf8"
   );
 
-  // Extract checkSession body specifically
-  const checkSessionMatch = adminPageContent.match(/async function checkSession\(\)[\s\S]*?\n    \}/);
-  assert.ok(checkSessionMatch, "checkSession function must exist in admin/page.tsx");
-  assert.equal(
-    checkSessionMatch[0].includes("router.push"),
-    false,
-    "checkSession body must NOT contain an automatic router.push on mount"
-  );
+  const loginHandlerStart = adminPageContent.indexOf("const handleSignIn");
+  const verifiedStart = adminPageContent.indexOf("setIsVerified(true)", loginHandlerStart);
+  const redirectStart = adminPageContent.indexOf("router.push(", verifiedStart);
+  assert.ok(loginHandlerStart >= 0 && verifiedStart > loginHandlerStart && redirectStart > verifiedStart);
+  assert.equal(adminPageContent.match(/router\.push\(/g)?.length, 1);
 
-  // Must not have "Go to " shortcut bypass button
-  assert.equal(
-    adminPageContent.includes("Go to Super Admin"),
-    false,
-    "admin/page.tsx must NOT contain 'Go to Super Admin' shortcut"
-  );
-  assert.equal(
-    adminPageContent.includes("Go to Branch Admin"),
-    false,
-    "admin/page.tsx must NOT contain 'Go to Branch Admin' shortcut"
-  );
-  assert.equal(
-    adminPageContent.includes("activeSession.targetDashboard"),
-    false,
-    "admin/page.tsx must NOT navigate via activeSession.targetDashboard"
-  );
-
-  // Must provide activeSession notice with explicit termination
-  assert.ok(
-    adminPageContent.includes("activeSession"),
-    "admin/page.tsx must provide activeSession state for user notice"
-  );
-  assert.ok(
-    adminPageContent.includes("handleSignOutActiveSession"),
-    "admin/page.tsx must provide explicit sign out for detected sessions"
-  );
+  assert.doesNotMatch(adminPageContent, /Go to Super Admin|Go to Branch Admin|Active Session Detected|Entering Portal/);
+  assert.match(adminPageContent, /<CheckCircle2[^>]+text-emerald-400[^>]*\/>\s*<span>Credentials Verified<\/span>/);
 });
 
 // -----------------------------------------------------------------------------

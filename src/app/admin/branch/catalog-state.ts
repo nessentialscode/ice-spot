@@ -2,7 +2,6 @@ import type { AdminProduct } from "@/types/admin";
 
 export type BranchCatalogStatus =
   | "ready"
-  | "unassigned"
   | "no_active_products"
   | "load_error";
 
@@ -26,44 +25,25 @@ export interface BranchCatalogResolution {
   products: AdminProduct[];
 }
 
-/**
- * Resolves the branch-specific product catalog state from authoritative DB rows.
- * Always fails closed on missing branch context, missing assignment data, or any
- * database/query error (including 42P01), without exposing technical error text.
- */
 export function resolveBranchCatalogState(params: {
   dbProducts: DbProductRow[] | null;
   productsError: DbQueryErrorLike | null;
-  branchId?: string | null;
-  assignedProductIds: string[] | null;
-  assignmentsError: DbQueryErrorLike | null;
 }): BranchCatalogResolution {
-  const { dbProducts, productsError, branchId, assignedProductIds, assignmentsError } = params;
+  const { dbProducts, productsError } = params;
 
-  if (productsError || assignmentsError || !branchId || !assignedProductIds) {
+  if (productsError || !dbProducts) {
     return {
       status: "load_error",
       products: [],
     };
   }
 
-  if (!dbProducts || dbProducts.length === 0) {
-    return {
-      status: "no_active_products",
-      products: [],
-    };
+  const activeProducts = dbProducts.filter((product) => product.is_active);
+  if (activeProducts.length === 0) {
+    return { status: "no_active_products", products: [] };
   }
 
-  const assignedSet = new Set(assignedProductIds);
-  const filteredDbProducts = dbProducts.filter((p) => assignedSet.has(p.id));
-  if (filteredDbProducts.length === 0) {
-    return {
-      status: "unassigned",
-      products: [],
-    };
-  }
-
-  const products: AdminProduct[] = filteredDbProducts.map((p) => ({
+  const products: AdminProduct[] = activeProducts.map((p) => ({
     id: p.id,
     name: p.name,
     sku: p.sku,

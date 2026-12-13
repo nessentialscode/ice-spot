@@ -458,18 +458,14 @@ export function BranchAdminView({
           <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-200 rounded-2xl mb-6">
             <AlertCircle className="w-8 h-8 text-amber-500 mx-auto mb-2" />
             <h3 className="text-sm font-bold text-slate-800">
-              {catalogStatus === "unassigned"
-                ? "No Flavours Assigned to This Branch"
-                : catalogStatus === "no_active_products"
-                  ? "No Active Flavours in Catalog"
-                  : "No Authoritative Database Products Available"}
+              {catalogStatus === "no_active_products"
+                ? "No Active Flavours in Catalog"
+                : "Factory Catalogue Unavailable"}
             </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              {catalogStatus === "unassigned"
-                ? `Active flavours exist in the factory catalog, but none are assigned to ${assignedBranch?.name || "this branch"} yet. Ask a Super Admin to assign products in Branch Network → Products.`
-                : catalogStatus === "no_active_products"
-                  ? "No active flavours are currently enabled in the factory catalog. Order submission is disabled until a Super Admin activates flavours."
-                  : "Unable to load active products from the database catalog. Order submission is disabled until verified catalog records are available."}
+              {catalogStatus === "no_active_products"
+                ? "A Super Admin can activate flavours in Factory Inventory to make them available for ordering."
+                : "The factory catalogue could not be loaded. Refresh the page to try again."}
             </p>
           </div>
         ) : (

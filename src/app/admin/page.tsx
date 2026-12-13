@@ -13,12 +13,10 @@ import {
   RotateCcw,
   AlertCircle,
   CheckCircle2,
-  LogOut,
   Loader2
 } from "lucide-react";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
-import { signOutAction } from "@/lib/actions/auth";
 import { type UserProfile, getDashboardPathForRole } from "@/lib/supabase/auth-utils";
 import { useAdmin } from "@/context/AdminContext";
 
@@ -35,11 +33,6 @@ function LoginForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [isVerified, setIsVerified] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [activeSession, setActiveSession] = useState<{
-    email: string;
-    role: string;
-  } | null>(null);
-
   const isLocked = isLoading || isVerified;
 
   // Surface any redirect error codes safely
@@ -55,68 +48,6 @@ function LoginForm() {
       setErrorMessage("Please sign in with your administrator credentials to access that portal.");
     }
   }, [searchParams]);
-
-  // Inspect session for active status without auto-navigating away unprompted
-  useEffect(() => {
-    let isMounted = true;
-    async function checkSession() {
-      try {
-        const supabase = createClient();
-        const {
-          data: { session }
-        } = await supabase.auth.getSession();
-
-        if (session?.user && isMounted) {
-          const { data: profileData } = await supabase
-            .from("profiles")
-            .select("*")
-            .eq("id", session.user.id)
-            .single();
-
-          const profile = profileData as UserProfile | null;
-
-          if (profile && profile.is_active && isMounted) {
-            setActiveSession({
-              email: session.user.email || profile.full_name || "Active Administrator",
-              role: profile.role,
-            });
-          }
-        }
-      } catch {
-        // Ignore initialization errors on mount
-      }
-    }
-
-    checkSession();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  const handleSignOutActiveSession = async () => {
-    setIsLoading(true);
-    try {
-      await signOutAction();
-    } catch {
-      // ignore
-    }
-    try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-    } catch {
-      // ignore
-    }
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.removeItem("icespot_auth_email");
-      } catch {
-        // ignore
-      }
-    }
-    setActiveSession(null);
-    setErrorMessage(null);
-    setIsLoading(false);
-  };
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -279,35 +210,6 @@ function LoginForm() {
               </div>
             )}
 
-            {/* Active Session Detected Notice (Clear previous session or require fresh authentication; no shortcut bypass) */}
-            {activeSession && !errorMessage && (
-              <div className="mb-5 p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200/90 text-left shadow-xs animate-in fade-in">
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                    <span className="text-xs font-bold text-amber-950">Active Session Detected</span>
-                  </div>
-                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-200/80 text-amber-900 tracking-wider">
-                    {activeSession.role.replace(/_/g, " ")}
-                  </span>
-                </div>
-                <p className="text-[11px] text-amber-800 leading-snug">
-                  An active session is detected for <strong>{activeSession.email}</strong>. Entering any protected portal requires fresh authentication. Please enter credentials below or terminate the existing session.
-                </p>
-                <div className="mt-3 flex items-center justify-end">
-                  <button
-                    type="button"
-                    onClick={handleSignOutActiveSession}
-                    disabled={isLocked}
-                    className="py-1.5 px-3 bg-white hover:bg-slate-100 border border-amber-200 text-amber-900 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-                  >
-                    <LogOut className="w-3.5 h-3.5 text-amber-700" />
-                    <span>{isLoading ? "Signing Out..." : "Sign Out Active Session"}</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Sign In Form */}
             <form onSubmit={handleSignIn} className="space-y-4">
               {/* Administrator Email */}
@@ -386,7 +288,7 @@ function LoginForm() {
                 {isVerified ? (
                   <>
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 animate-in fade-in" />
-                    <span>Credentials Verified — Entering Portal...</span>
+                    <span>Credentials Verified</span>
                   </>
                 ) : isLoading ? (
                   <>
